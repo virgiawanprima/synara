@@ -220,6 +220,9 @@ export const makeSynbotTest = (paths: ReturnType<typeof runPaths>) => {
         },
         async send(text) {
           const composer = screen.getByTestId("composer-editor");
+          // The editor is read-only while a turn connects, such as the report turn a finished
+          // hand-off starts.
+          await expect(composer).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
           await composer.tap();
           await composer.pressSequentially(text);
           await browser.keyboard.press("Enter");

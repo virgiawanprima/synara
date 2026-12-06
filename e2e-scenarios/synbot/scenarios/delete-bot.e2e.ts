@@ -8,6 +8,7 @@ interface ShellThread {
 
 test("Removing a bot deletes its chat and keeps the project threads it worked in", async ({
   synbot,
+  browser,
   screen,
   app,
 }) => {
@@ -76,8 +77,8 @@ test("Removing a bot deletes its chat and keeps the project threads it worked in
   expect(beforeIds).toContain(worker);
 
   await synbot.open(doomed);
-  // The name pill in the chat header opens the bot sheet.
-  await screen.getByRole("button", doomed.name).tap();
+  // The name capsule in the chat header shows the bot's details in place of its chat.
+  await browser.locator(".thread-head__name").tap();
   const remove = screen.getByRole("button", "Remove bot");
   await expect(remove).toBeVisible();
   await remove.tap();

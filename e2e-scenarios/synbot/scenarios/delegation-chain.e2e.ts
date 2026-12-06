@@ -140,7 +140,10 @@ test("Stopping Frontend's hand-off also stops the QA hand-off it made, and QA ne
   );
   await sleep(2_000);
 
-  const baton = browser.locator("article.baton").filter({ hasText: frontend.name }).last();
+  const baton = browser
+    .locator("article.baton .plan-row")
+    .filter({ hasText: frontend.name })
+    .last();
   await expect(baton).toBeVisible({ timeout: 30_000 });
   await app.screenshot("cascade-working");
   await baton.getByRole("button", "Stop").tap();
@@ -210,7 +213,10 @@ test("A Frontend wake turn that fails after QA reported fails Frontend's hand-of
     .toBe("failed");
   expect((await delegationTo(synbot, qa, "Test WAKEFAIL-1."))?.state).toBe("completed");
 
-  const baton = browser.locator("article.baton").filter({ hasText: frontend.name }).last();
+  const baton = browser
+    .locator("article.baton .plan-row")
+    .filter({ hasText: frontend.name })
+    .last();
   await expect(baton).toContainText("Failed", { timeout: 30_000 });
   await expect(screen.getByText("Recap: WAKEFAIL-1 reported.").last()).toBeVisible({
     timeout: 60_000,

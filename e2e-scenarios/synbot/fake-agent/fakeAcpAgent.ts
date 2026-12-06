@@ -33,6 +33,10 @@ export type Step =
       readonly force?: boolean;
     }
   | { readonly sleepMs: number }
+  /** A finished read step with this title, as a real agent's file read shows (a work row). */
+  | { readonly work: string }
+  /** Asks the client for permission to run a shell command (ACP session/request_permission). */
+  | { readonly ask: { readonly title: string; readonly command: string } }
   | { readonly stop: "end_turn" | "refusal" | "max_tokens" | "cancelled" }
   | { readonly error: string };
 
@@ -370,6 +374,44 @@ export function startFakeAgent(options: {
             });
           } else if ("sleepMs" in step) {
             await sleep(step.sleepMs, abort.signal);
+          } else if ("work" in step) {
+            toolCounter += 1;
+            const toolCallId = `${state.id}-work-${Date.now()}-${toolCounter}`;
+            await update({
+              sessionUpdate: "tool_call",
+              toolCallId,
+              title: step.work,
+              kind: "read",
+              status: "in_progress",
+            });
+            await update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+          } else if ("ask" in step) {
+            toolCounter += 1;
+            const toolCallId = `${state.id}-ask-${Date.now()}-${toolCounter}`;
+            const toolCall = {
+              toolCallId,
+              title: step.ask.title,
+              kind: "execute",
+              status: "pending",
+              rawInput: { command: step.ask.command },
+            };
+            await update({ sessionUpdate: "tool_call", ...toolCall });
+            const answer = await connection.requestPermission({
+              sessionId: state.id,
+              toolCall: toolCall as never,
+              options: [
+                { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+                { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+              ],
+            });
+            log("permission", { sessionId: state.id, outcome: answer.outcome });
+            const allowed =
+              answer.outcome.outcome === "selected" && answer.outcome.optionId === "allow-once";
+            await update({
+              sessionUpdate: "tool_call_update",
+              toolCallId,
+              status: allowed ? "completed" : "failed",
+            });
           } else if ("stop" in step) {
             return { stopReason: step.stop };
           } else if ("error" in step) {

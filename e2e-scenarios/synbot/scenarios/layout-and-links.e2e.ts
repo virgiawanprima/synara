@@ -33,16 +33,23 @@ test("SynBot at phone width keeps the composer usable and lets you switch bots",
   const botList = screen.getByRole("dialog", "Sidebar").getByRole("navigation", "My bots");
   await expect(botList).toBeVisible();
   await app.screenshot("phone-bot-list");
-  await botList.getByRole("button", new RegExp(`^${bot.name} `)).tap();
+  // A row's name is the bot's, then its state in words ("Name, waiting for you").
+  await botList.getByRole("button", new RegExp(`^${bot.name}(,|$)`)).tap();
   await expect(botList).not.toBeVisible();
-  await expect(browser.locator(".thread-pill__name")).toHaveText(bot.name);
+  await expect(browser.locator(".thread-head__name-text")).toHaveText(bot.name);
   await app.screenshot("phone-bot");
-  // The chat's controls (approval, engine) sit whole beside the name pill, not clipped.
+  // The chat's controls (approval, engine) sit whole under the name capsule, not clipped, and
+  // the header's capsules stay inside the window.
   const clipped = await browser.evaluate(() => {
-    const controls = document.querySelector(".thread-controls");
+    const controls = document.querySelector(".thread-head__model");
     return controls ? controls.scrollWidth - controls.clientWidth : -1;
   });
   expect(clipped).toBeLessThanOrEqual(0);
+  const headOverflow = await browser.evaluate(() => {
+    const capsules = [...document.querySelectorAll(".thread-head__capsule")];
+    return Math.max(...capsules.map((el) => el.getBoundingClientRect().right - window.innerWidth));
+  });
+  expect(headOverflow).toBeLessThanOrEqual(0);
   await browser.setViewport({ width: 1440, height: 900 });
 });
 
