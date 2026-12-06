@@ -12,7 +12,7 @@ import { Fragment } from "react";
 
 import { useTranslation } from "~/i18n";
 
-import { CapsuleButton, type ButtonKind } from "../kit/controls";
+import { CapsuleButton } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { LETTERS } from "./cardKeys";
 
@@ -82,7 +82,7 @@ export function Pair({
   disabled,
   onPick,
 }: {
-  readonly buttons: readonly (ChoiceRow & { readonly kind?: ButtonKind })[];
+  readonly buttons: readonly ChoiceRow[];
   readonly disabled?: boolean;
   readonly onPick: (row: ChoiceRow) => void;
 }) {
@@ -92,7 +92,7 @@ export function Pair({
       {buttons.map((button) => (
         <CapsuleButton
           key={button.id}
-          kind={button.kind ?? (button.primary ? "primary" : button.danger ? "danger" : "normal")}
+          kind={button.primary ? "primary" : button.danger ? "danger" : "normal"}
           compact
           disabled={disabled}
           title={button.detail}

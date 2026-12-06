@@ -29,8 +29,6 @@ interface DialogProps {
   readonly wide?: boolean;
   /** Buttons, right-aligned under the body. */
   readonly footer?: ReactNode;
-  /** Accessible name when there is no visible title. */
-  readonly label?: string;
   readonly children?: ReactNode;
 }
 
@@ -51,7 +49,6 @@ export function Dialog({
   closeButton = closable,
   wide,
   footer,
-  label,
   children,
 }: DialogProps) {
   const { t } = useTranslation();
@@ -72,7 +69,6 @@ export function Dialog({
         backdropClassName="hb hb-dialog__scrim"
         showCloseButton={false}
         initialFocus={() => openingFocus(popup.current)}
-        aria-label={label}
         aria-labelledby={title ? titleId : undefined}
       >
         <div className="hb-dialog__box">

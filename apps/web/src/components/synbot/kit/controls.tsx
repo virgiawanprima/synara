@@ -17,7 +17,6 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
-  type KeyboardEvent,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -56,12 +55,12 @@ function useControlLit(anchor: RefObject<HTMLElement | null>): boolean {
 }
 
 /** A primary capsule's metal: one still frame until its button is pointed at or focused. */
-function CapsuleMetal({ round }: { readonly round: boolean | undefined }) {
+function CapsuleMetal() {
   const anchor = useRef<HTMLSpanElement>(null);
   const lit = useControlLit(anchor);
   return (
     <span ref={anchor} className="hb-btn__metal">
-      <LiquidMetal moving={lit} round={round} />
+      <LiquidMetal moving={lit} />
     </span>
   );
 }
@@ -87,7 +86,6 @@ export type ButtonKind = "primary" | "normal" | "danger" | "card" | "ghost";
 export function CapsuleButton({
   kind,
   chosen,
-  round,
   compact,
   small,
   className,
@@ -98,7 +96,6 @@ export function CapsuleButton({
   readonly kind: ButtonKind;
   /** The answer that was chosen: keeps full opacity and an outline. */
   readonly chosen?: boolean | undefined;
-  readonly round?: boolean | undefined;
   /** A 28 px pill. */
   readonly compact?: boolean | undefined;
   /** A 24 px pill. */
@@ -113,7 +110,6 @@ export function CapsuleButton({
       className={classes(
         "hb-btn",
         `hb-btn--${kind}`,
-        round && "hb-btn--round",
         compact && "hb-btn--compact",
         small && "hb-btn--small",
         className,
@@ -121,7 +117,7 @@ export function CapsuleButton({
       data-chosen={chosen || undefined}
       {...rest}
     >
-      {kind === "primary" && !rest.disabled ? <CapsuleMetal round={round} /> : null}
+      {kind === "primary" && !rest.disabled ? <CapsuleMetal /> : null}
       <span className="hb-btn__core">{children}</span>
     </button>
   );
@@ -164,25 +160,17 @@ export function Chip({
   tone,
   dot,
   icon,
-  leading,
-  title,
-  className,
   children,
 }: {
   readonly tone: Tone;
   readonly dot?: boolean | undefined;
   readonly icon?: IconName | undefined;
-  /** A mark of its own before the label (a provider's logo). */
-  readonly leading?: ReactNode;
-  readonly title?: string | undefined;
-  readonly className?: string | undefined;
   readonly children: ReactNode;
 }) {
   return (
-    <span className={classes("hb-chip", `hb-chip--${tone}`, className)} title={title}>
+    <span className={`hb-chip hb-chip--${tone}`}>
       {dot ? <span className="hb-chip__dot" /> : null}
       {icon ? <Icon name={icon} size="xs" /> : null}
-      {leading}
       <span className="hb-chip__label">{children}</span>
     </span>
   );
@@ -232,30 +220,18 @@ export function Text({
 
 // ── Fields ───────────────────────────────────────────────────────────
 
-/** A one-line text field in a capsule: Enter calls `onEnter` (not while composing). */
+/** A one-line text field in a capsule. */
 export function TextField({
   value,
   onChange,
-  onEnter,
-  invalid,
   className,
-  onKeyDown,
   ref,
   ...rest
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> & {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly onEnter?: () => void;
-  readonly invalid?: boolean;
   readonly ref?: Ref<HTMLInputElement> | undefined;
 }) {
-  const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    onKeyDown?.(event);
-    if (event.key === "Enter" && !event.nativeEvent.isComposing && onEnter) {
-      event.preventDefault();
-      onEnter();
-    }
-  };
   return (
     <input
       ref={ref}
@@ -264,10 +240,8 @@ export function TextField({
       autoCorrect="off"
       autoCapitalize="off"
       className={classes("hb-input", className)}
-      aria-invalid={invalid || undefined}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      onKeyDown={keyDown}
       {...rest}
     />
   );
@@ -277,17 +251,15 @@ export function TextField({
 export function Field({
   title,
   hint,
-  className,
   children,
 }: {
   readonly title: string;
   readonly hint?: string | undefined;
-  readonly className?: string | undefined;
   readonly children: ReactNode;
 }) {
   const id = useId();
   return (
-    <section className={classes("hb-field", className)} aria-labelledby={id}>
+    <section className="hb-field" aria-labelledby={id}>
       <div>
         <Text variant="label" as="h3">
           <span id={id}>{title}</span>
@@ -310,18 +282,15 @@ export function Pane({
   edge = "none",
   width = "fill",
   className,
-  ref,
   children,
 }: {
   readonly edge?: "left" | "none";
   readonly width?: "sessions" | "fill";
   readonly className?: string;
-  readonly ref?: Ref<HTMLElement>;
   readonly children: ReactNode;
 }) {
   return (
     <section
-      ref={ref}
       className={classes(
         "hb-pane",
         `hb-pane--${width}`,
@@ -334,22 +303,20 @@ export function Pane({
   );
 }
 
-/** A pane's top strip: `leading` left, `center` in the middle, `trailing` right. */
+/** A pane's top strip: `leading` left, `trailing` right, an empty middle between them. */
 export function Strip({
   leading,
-  center,
   trailing,
   className,
 }: {
   readonly leading?: ReactNode;
-  readonly center?: ReactNode;
   readonly trailing?: ReactNode;
   readonly className?: string;
 }) {
   return (
     <header className={classes("hb-strip", className)}>
       <div className="hb-strip__leading">{leading}</div>
-      <div className="hb-strip__center">{center}</div>
+      <div className="hb-strip__center" />
       <div className="hb-strip__trailing">{trailing}</div>
     </header>
   );

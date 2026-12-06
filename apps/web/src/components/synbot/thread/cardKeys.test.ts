@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { letterIndex, letterKeyHandler } from "./cardKeys";
+import { letterIndex, letterKeyHandler, letterKeysFor } from "./cardKeys";
 
 const plain = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
 
@@ -55,5 +55,26 @@ describe("letterKeyHandler", () => {
     letterKeyHandler(0, pick)(keydown("a").event);
     letterKeyHandler(3, pick)(keydown("a", { ctrlKey: true }).event);
     expect(pick).not.toHaveBeenCalled();
+  });
+});
+
+describe("letterKeysFor", () => {
+  const answers = [{ id: "start" }, { id: "not-now" }];
+
+  it("picks the answer under the letter", () => {
+    const pick = vi.fn();
+    const b = keydown("b");
+    letterKeysFor(answers, true, pick)(b.event);
+    expect(pick).toHaveBeenCalledExactlyOnceWith(answers[1]);
+    expect(b.preventDefault).toHaveBeenCalled();
+  });
+
+  it("picks nothing past the last answer, or while the card cannot be answered", () => {
+    const pick = vi.fn();
+    letterKeysFor(answers, true, pick)(keydown("c").event);
+    const a = keydown("a");
+    letterKeysFor(answers, false, pick)(a.event);
+    expect(pick).not.toHaveBeenCalled();
+    expect(a.preventDefault).not.toHaveBeenCalled();
   });
 });

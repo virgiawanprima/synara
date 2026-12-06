@@ -84,7 +84,7 @@ const localDay = (ms: number) => {
 const isUserSide = (row: Content) => row.kind === "message" && row.message.role === "user";
 
 /** An assistant message with nothing to show: empty and settled, or the SILENT sentinel. */
-function isQuietReply(message: ChatMessage): boolean {
+export function isQuietReply(message: ChatMessage): boolean {
   if (message.role !== "assistant") return false;
   if (message.streaming) return false;
   return isSilentCoordinatorCheckinReply(message.text);

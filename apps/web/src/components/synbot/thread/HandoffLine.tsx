@@ -37,7 +37,7 @@ import { Dialog as DialogRoot, DialogPopup } from "../../ui/dialog";
 import { BotFace, delegationMood } from "../BotFace";
 import { CapsuleButton, type Tone } from "../kit/controls";
 import { useOpenBot } from "../synbotNav";
-import { letterKeyHandler } from "./cardKeys";
+import { letterKeysFor } from "./cardKeys";
 import { ChatText } from "./ChatText";
 import { delegationStateKey, delegationTone } from "./stateWords";
 import { Typing } from "./Typing";
@@ -121,12 +121,8 @@ export function HandoffLine({
       )
     : [];
   const answerable = startOpen && answered === null;
-  const onKeyDown = letterKeyHandler(
-    answerable && pending === null ? options.length : 0,
-    (index) => {
-      const option = options[index];
-      if (option) answer(option.id, option.label);
-    },
+  const onKeyDown = letterKeysFor(options, answerable && pending === null, (option) =>
+    answer(option.id, option.label),
   );
   return (
     <div className="handoff" onKeyDown={answerable ? onKeyDown : undefined}>

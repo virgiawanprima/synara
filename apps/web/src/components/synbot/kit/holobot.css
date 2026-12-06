@@ -51,7 +51,6 @@
   --hb-rim-fill: var(--metal-fill);
   --hb-on-rim: var(--metal-on-fill);
   --hb-rim-capsule: var(--metal-ring);
-  --hb-rim-circle: var(--metal-ring);
   --hb-rim-glow: var(--metal-glow);
   --hb-rim-inner-shadow: var(--metal-inner-shadow);
 
@@ -409,7 +408,6 @@
   position: absolute;
   inset: var(--hb-hit-out) 0;
 }
-.hb-btn--round::before,
 .hb-icon-btn::before {
   inset: var(--hb-hit-out);
 }
@@ -449,9 +447,6 @@
   background: var(--hb-rim-fill);
   box-shadow: var(--hb-rim-inner-shadow);
 }
-.hb-btn--round.hb-btn--primary::after {
-  inset: var(--hb-rim-circle);
-}
 /* The metal's holder: no box of its own, so the metal fills the capsule and takes its shape. */
 .hb-btn__metal {
   display: contents;
@@ -476,13 +471,6 @@
   opacity: 1;
   background: var(--hb-card-hover);
 }
-.hb-btn--round {
-  width: var(--hb-control);
-  height: var(--hb-control);
-  min-width: 0;
-  padding: 0;
-  flex-shrink: 0;
-}
 .hb-btn--compact {
   height: var(--hb-control-sm);
   padding: 0 calc(var(--hb-gap) - 2px);
@@ -495,11 +483,6 @@
 }
 .hb-btn--small .hb-btn__core {
   gap: 4px;
-}
-.hb-btn--compact.hb-btn--round {
-  width: var(--hb-control-sm);
-  height: var(--hb-control-sm);
-  padding: 0;
 }
 /* IconButton: a circle on the card fill, or with no fill. */
 .hb-icon-btn {
@@ -677,9 +660,6 @@
 .hb-input:focus {
   border-color: var(--hb-soft-text);
 }
-.hb-input[aria-invalid] {
-  border-color: var(--hb-tone-bad-text);
-}
 .hb-input:disabled {
   opacity: var(--hb-disabled-opacity);
 }
@@ -814,15 +794,6 @@
 .hb-menu__detail {
   font-size: var(--hb-text-xs);
   color: var(--hb-muted);
-}
-/* A submenu's row: its chevron points the way it opens; a hint line heads its items. */
-.hb-menu__chevron {
-  display: flex;
-  color: var(--hb-muted);
-  transform: rotate(90deg);
-}
-.hb-menu__hint {
-  margin: 0;
 }
 .hb-menu__icon {
   display: flex;

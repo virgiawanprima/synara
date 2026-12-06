@@ -2011,6 +2011,14 @@ export default function ChatView({
   // turn request but the provider session is not live yet (common on first send).
   const isWorking =
     hasLiveTurn || isSendBusy || isConnecting || isRevertingCheckpoint || isAwaitingTurnStart;
+  // The failed turn the transcript offers to continue, and when that offer is disabled.
+  const recoverableTurnId = activeLatestTurnState === "error" ? activeLatestTurnId : null;
+  const turnRecoveryDisabled =
+    isSendBusy ||
+    isConnecting ||
+    isWorking ||
+    pendingApprovals.length > 0 ||
+    pendingUserInputs.length > 0;
   const hasStreamingAssistantText =
     activeThread?.messages.some((message) => message.role === "assistant" && message.streaming) ??
     false;
@@ -7400,16 +7408,10 @@ export default function ChatView({
                       onDismissThreadError: dismissActiveThreadError,
                       onUnblockThread: unblockThread,
                       unblockingThread: unblockingActiveThread,
-                      recoverableTurnId:
-                        activeLatestTurnState === "error" ? activeLatestTurnId : null,
-                      turnRecoveryDisabled:
-                        isSendBusy ||
-                        isConnecting ||
-                        isWorking ||
-                        pendingApprovals.length > 0 ||
-                        pendingUserInputs.length > 0,
+                      recoverableTurnId,
+                      turnRecoveryDisabled,
                       onContinueFailedTurn: onResumeTurn,
-                      onChangeRecoveryModel: () => handleModelPickerOpenChange(true),
+                      onChangeRecoveryModel: handleOpenRecoveryModelPicker,
                       onExpandImage: onExpandTimelineImage,
                       pendingApprovals,
                       respondingRequestKeys,
@@ -7482,16 +7484,8 @@ export default function ChatView({
                       conversationOnly={isCoordinatorConversation}
                       hubWorkItemsByMessageId={hubWorkItemsByMessageId}
                       threadError={activeThread?.error ?? null}
-                      recoverableTurnId={
-                        activeLatestTurnState === "error" ? activeLatestTurnId : null
-                      }
-                      turnRecoveryDisabled={
-                        isSendBusy ||
-                        isConnecting ||
-                        isWorking ||
-                        pendingApprovals.length > 0 ||
-                        pendingUserInputs.length > 0
-                      }
+                      recoverableTurnId={recoverableTurnId}
+                      turnRecoveryDisabled={turnRecoveryDisabled}
                       onContinueFailedTurn={onResumeTurn}
                       onChangeRecoveryModel={handleOpenRecoveryModelPicker}
                       unblockingThread={unblockingActiveThread}

@@ -17,6 +17,7 @@ import { create } from "zustand";
 
 import { toastManager } from "~/components/ui/toast";
 import { t } from "~/i18n";
+import type { WorkspaceBotNotice } from "~/lib/hosts/workspaceFrame";
 import { readNativeApi } from "~/nativeApi";
 
 import { reactionKey } from "./synbotState.logic";
@@ -24,11 +25,7 @@ import { messageOf, useSynbotStore } from "./synbotStore";
 
 /** What a bot action reports to the user: a toast here, or carried back to the window that
  * asked (a connected computer runs its bots' actions for the controlling window's sidebar). */
-export interface SynbotNotice {
-  readonly type: "success" | "error";
-  readonly title: string;
-  readonly description?: string;
-}
+export type SynbotNotice = WorkspaceBotNotice;
 export type SynbotNotify = (notice: SynbotNotice) => void;
 
 const toastNotice: SynbotNotify = (notice) => {

@@ -65,3 +65,15 @@ export function letterKeyHandler(
     pick(index);
   };
 }
+
+/** The same handler for a list of answers: A… picks the `i`th of `items` while `enabled`. */
+export function letterKeysFor<Item>(
+  items: readonly Item[],
+  enabled: boolean,
+  pick: (item: Item) => void,
+): (event: KeyboardEvent<HTMLElement>) => void {
+  return letterKeyHandler(enabled ? items.length : 0, (index) => {
+    const item = items[index];
+    if (item !== undefined) pick(item);
+  });
+}

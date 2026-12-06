@@ -22,7 +22,7 @@ import type { PendingApproval } from "~/session-logic";
 import { addBotRule } from "~/synbot/synbotActions";
 
 import { CapsuleButton, IconButton } from "../kit/controls";
-import { letterKeyHandler } from "./cardKeys";
+import { letterKeysFor } from "./cardKeys";
 import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
 import { useBotRuleOffer } from "./useBotRuleOffer";
 import type { ChatTranscriptSlotInput } from "../../chat/chatTranscriptSlot";
@@ -109,10 +109,7 @@ export function ApprovalCard({
         if (sent.current === attempt) sent.current = null;
       });
   };
-  const onKeyDown = letterKeyHandler(responding ? 0 : rows.length, (index) => {
-    const row = rows[index];
-    if (row) respond(row);
-  });
+  const onKeyDown = letterKeysFor(rows, !responding, respond);
   return (
     <div className="choice" onKeyDown={onKeyDown}>
       <div className="choice__head">
@@ -164,10 +161,7 @@ export function QuestionCard({
     picked: picked.has(option.label),
   }));
   const skipAll = () => pending.onCancel();
-  const onKeyDown = letterKeyHandler(sending ? 0 : rows.length, (index) => {
-    const row = rows[index];
-    if (row) choose(row);
-  });
+  const onKeyDown = letterKeysFor(rows, !sending, choose);
   // One question with two short answers: the question and two buttons (an answer with its own
   // description keeps the lettered rows, where the description shows).
   const describes = rows.some((row) => row.detail);

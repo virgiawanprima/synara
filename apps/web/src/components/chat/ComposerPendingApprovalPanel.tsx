@@ -165,23 +165,21 @@ const KIND_PROMPT: Record<PendingApproval["requestKind"], string> = {
   tool: "chat:approveThisToolCall",
 };
 
+/** What a Computer approval scope asks and offers; undefined for any other approval. */
+const computerScopeOf = (approval: PendingApproval) =>
+  approval.approvalScope ? COMPUTER_SCOPES[approval.approvalScope] : undefined;
+
 /** The answers a pending approval offers, in shortcut order (a Computer scope names its own). */
 export function approvalActionsFor(approval: PendingApproval): ReadonlyArray<ApprovalAction> {
-  const computerScope = approval.approvalScope
-    ? COMPUTER_SCOPES[approval.approvalScope]
-    : undefined;
   return (
-    computerScope?.actions ??
+    computerScopeOf(approval)?.actions ??
     (approval.sessionApprovalAvailable === false ? WITHOUT_SESSION_APPROVAL : APPROVAL_ACTIONS)
   );
 }
 
 /** The question a pending approval asks (a Computer scope asks its own). */
 export function approvalPromptKey(approval: PendingApproval): string {
-  const computerScope = approval.approvalScope
-    ? COMPUTER_SCOPES[approval.approvalScope]
-    : undefined;
-  return computerScope?.promptKey ?? KIND_PROMPT[approval.requestKind];
+  return computerScopeOf(approval)?.promptKey ?? KIND_PROMPT[approval.requestKind];
 }
 
 export const ComposerPendingApprovalPanel = function ComposerPendingApprovalPanel({
@@ -197,9 +195,7 @@ export const ComposerPendingApprovalPanel = function ComposerPendingApprovalPane
   const requestKey = pendingRequestInstanceKey(requestId, approval.lifecycleGeneration);
   const submissionKey = JSON.stringify([requestKey, approval.responseAttemptKey ?? null]);
   const submittedRequestKeyRef = useRef<string | null>(null);
-  const computerScope = approval.approvalScope
-    ? COMPUTER_SCOPES[approval.approvalScope]
-    : undefined;
+  const computerScope = computerScopeOf(approval);
   const actions = approvalActionsFor(approval);
   // The card's rows in shortcut order: the extra answer, when there is one, right after Approve.
   const choices: ReadonlyArray<ApprovalAction | "rule"> = ruleAction

@@ -32,7 +32,7 @@ import { IconButton } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenBot } from "../synbotNav";
 import { CARD_FACE, CardHead, StatusChip, StatusMark, useTimeAgo } from "./CardParts";
-import { LETTERS, letterKeyHandler } from "./cardKeys";
+import { LETTERS, letterKeysFor } from "./cardKeys";
 import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
 import { HandoffLine, type HandoffStart } from "./HandoffLine";
 import { delegationStateKey, delegationTone } from "./stateWords";
@@ -76,10 +76,7 @@ function BotChoiceCard({
   const pick = (row: ChoiceRow) => answer(row.id, row.label);
   // Two answers and no ×: two small buttons under the question (HoloBot's pair).
   const pair = open && !close && choices.length === 2;
-  const onKeyDown = letterKeyHandler(open && pending === null ? rows.length : 0, (index) => {
-    const row = rows[index];
-    if (row) pick(row);
-  });
+  const onKeyDown = letterKeysFor(rows, open && pending === null, pick);
   return (
     <div
       className={open ? (pair ? "choice choice--pair" : "choice") : "choice choice--done"}

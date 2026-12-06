@@ -6,9 +6,9 @@
 // Exports: latestBotReplyAt, hasBotReplySince, isBotUnread
 
 import type { Bot, ThreadId } from "@synara/contracts";
-import { isSilentCoordinatorCheckinReply } from "@synara/shared/coordinatorCheckin";
 
 import type { AppState } from "../storeState";
+import { isQuietReply } from "./botThread.logic";
 
 /**
  * When the bot last said something in `threadId`: its newest reply when the thread's messages
@@ -22,7 +22,7 @@ export function latestBotReplyAt(state: AppState, threadId: ThreadId): string | 
     for (let index = ids.length - 1; index >= 0; index -= 1) {
       const message = byId[ids[index]!];
       if (!message || message.role !== "assistant") continue;
-      if (!message.streaming && isSilentCoordinatorCheckinReply(message.text)) continue;
+      if (isQuietReply(message)) continue;
       return message.createdAt;
     }
     return null;
