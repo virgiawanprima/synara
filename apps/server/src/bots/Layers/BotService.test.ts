@@ -38,7 +38,7 @@ import { ProjectionTurnRepository } from "../../persistence/Services/ProjectionT
 import { ProjectAgentService } from "../../projectAgent/Services/ProjectAgentService.ts";
 import { ProviderHealth } from "../../provider/Services/ProviderHealth.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { BotService } from "../Services/BotService.ts";
+import { BotService, type BotServiceShape } from "../Services/BotService.ts";
 import { clearServerAltoAccess } from "../synbotGate.ts";
 import { BotServiceLive } from "./BotService.ts";
 
@@ -309,6 +309,12 @@ function userTurn(world: World) {
   });
 }
 
+/** SynBot's caller for the user's turn that `userTurn` starts. */
+const mainCaller = (bots: BotServiceShape) =>
+  bots
+    .resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" })
+    .pipe(Effect.map((caller) => caller!));
+
 const turnStarts = (world: World, threadId: ThreadId) =>
   world.dispatched.filter(
     (command): command is Extract<OrchestrationCommand, { type: "thread.turn.start" }> =>
@@ -344,7 +350,7 @@ it.effect("delegates from a user request with provenance, then settles and repor
     assert.strictEqual(replay.id, delegation.id);
     const starts = turnStarts(world, FRONTEND.threadId);
     assert.strictEqual(starts.length, 1);
-    const messageId = `${BOT_DELEGATION_MESSAGE_PREFIX}${delegation.id}`;
+    const messageId = delegationMessage(delegation.id);
     assert.strictEqual(starts[0]!.message.messageId, messageId);
     assert.strictEqual(starts[0]!.dispatchOrigin, "agent");
     assert.include(starts[0]!.message.text, "Add multiply to the frontend and test it");
@@ -396,14 +402,14 @@ it.effect("work that ends while Alto has lapsed settles, and reports once Alto i
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const caller = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const caller = yield* mainCaller(bots);
     const delegation = yield* bots.delegate({
       caller,
       targetBotId: FRONTEND.projectId,
       brief: "Add multiply() and its tests",
       requestId: "multiply",
     });
-    const messageId = `${BOT_DELEGATION_MESSAGE_PREFIX}${delegation.id}`;
+    const messageId = delegationMessage(delegation.id);
     world.messages.get(FRONTEND.threadId)!.push({
       id: MessageId.makeUnsafe("reply-frontend"),
       role: "assistant",
@@ -454,7 +460,7 @@ it.effect("starts a second hand-off to one bot only after the first turn start i
       brief: "Part one",
       requestId: "part-1",
     });
-    const firstMessageId = `${BOT_DELEGATION_MESSAGE_PREFIX}${first.id}`;
+    const firstMessageId = delegationMessage(first.id);
     assert.strictEqual(world.pendingStarts.get(FRONTEND.threadId), firstMessageId);
 
     // While the first start still holds the thread's pending slot, starting the second would
@@ -476,7 +482,7 @@ it.effect("starts a second hand-off to one bot only after the first turn start i
     const secondDelegation = yield* Fiber.join(second);
     assert.deepStrictEqual(
       turnStarts(world, FRONTEND.threadId).map((start) => start.message.messageId as string),
-      [firstMessageId, `${BOT_DELEGATION_MESSAGE_PREFIX}${secondDelegation.id}`],
+      [firstMessageId, delegationMessage(secondDelegation.id)],
     );
   }).pipe(Effect.provide(makeLayer(world)));
 });
@@ -487,7 +493,7 @@ it.effect("enforces the chain rules and asks before starting when the bot says s
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const caller = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const caller = yield* mainCaller(bots);
     const self = yield* Effect.flip(
       bots.delegate({ caller, targetBotId: MAIN.projectId, brief: "x", requestId: "self" }),
     );
@@ -567,7 +573,7 @@ it.effect("stops one bot's turn and the work handed to it, or every bot", () => 
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const caller = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const caller = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller,
       targetBotId: FRONTEND.projectId,
@@ -586,16 +592,11 @@ it.effect("stops one bot's turn and the work handed to it, or every bot", () => 
         session: { activeTurnId: TurnId.makeUnsafe(`turn-${fixture.name}`) },
       });
     }
-    const interrupts = () =>
-      world.dispatched.flatMap((command) =>
-        command.type === "thread.turn.interrupt" ? [command.threadId] : [],
-      );
-
     const one = yield* bots.stopAll({ botId: FRONTEND.projectId });
     assert.deepStrictEqual(one.cancelledDelegationIds, [toFrontend.id]);
     assert.deepStrictEqual(one.interruptedThreadIds, [FRONTEND.threadId]);
     // SynBot's own turn and its hand-off to QA keep going.
-    assert.notInclude(interrupts(), MAIN.threadId);
+    assert.notInclude(interruptedThreads(world), MAIN.threadId);
     const afterOne = yield* bots.snapshot();
     assert.strictEqual(
       afterOne.delegations.find((delegation) => delegation.id === toQa.id)?.state,
@@ -706,7 +707,7 @@ it.effect("cancelling a hand-off stops its task even while it waits on the user"
       records: [frontendTask("work-waiting", 0, "waiting", waitingWorker)],
     });
     const bots = yield* BotService;
-    const caller = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const caller = yield* mainCaller(bots);
     const delegation = yield* bots.delegate({
       caller,
       targetBotId: FRONTEND.projectId,
@@ -774,7 +775,7 @@ it.effect("reports a hand-off only once the work its bot handed on has come back
     userTurn(world);
     const bots = yield* BotService;
     yield* bots.update({ id: QA.projectId, autonomy: "auto" });
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -834,7 +835,7 @@ it.effect("a Stop pressed while the settle sweep reads the hand-off stays stoppe
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const delegation = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -880,7 +881,7 @@ it.effect("a hand-off whose delivery failed is delivered when the bot asks again
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const ask = bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -908,7 +909,7 @@ it.effect("removing a bot fails the work handed to it back to the asker", () => 
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     // QA asks before starting, so this hand-off waits for a Start that will never come.
     const toQa = yield* bots.delegate({
       caller: main,
@@ -935,7 +936,7 @@ it.effect("stopping a hand-off leaves the target's unrelated turn running", () =
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const delegation = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -961,7 +962,7 @@ it.effect("a Start card stays answerable however long the names and the brief", 
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const longName = { ...main, bot: { ...main.bot, name: "N".repeat(200) } };
     const asked = yield* bots.delegate({
       caller: longName,
@@ -1004,7 +1005,7 @@ it.effect("Not now on a Start card stops the hand-off without waking the asker",
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const asked = yield* bots.delegate({
       caller: main,
       targetBotId: QA.projectId,
@@ -1035,7 +1036,7 @@ it.effect("allows four hand-offs per turn and refuses a fifth", () => {
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     for (const requestId of ["a", "b", "c", "d"]) {
       yield* bots.delegate({
         caller: main,
@@ -1058,7 +1059,7 @@ it.effect("cancelling an intermediate hand-off also stops its downstream child h
     userTurn(world);
     const bots = yield* BotService;
     yield* bots.update({ id: QA.projectId, autonomy: "auto" });
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -1105,7 +1106,7 @@ it.effect(
       userTurn(world);
       const bots = yield* BotService;
       yield* bots.update({ id: QA.projectId, autonomy: "auto" });
-      const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+      const main = yield* mainCaller(bots);
       const ok = yield* bots.delegate({
         caller: main,
         targetBotId: FRONTEND.projectId,
@@ -1154,7 +1155,7 @@ it.effect("stopAll suppresses already-settled-but-unreported delegations", () =>
     userTurn(world);
     const bots = yield* BotService;
     yield* bots.update({ id: QA.projectId, autonomy: "auto" });
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const d1 = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -1184,7 +1185,7 @@ it.effect("proposing the same bot again after Not now creates a fresh answerable
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const draft = {
       name: "Docs",
       role: "Documentation",
@@ -1270,7 +1271,7 @@ it.effect("the settle sweep makes no Alto check while no delegation concerns it"
     assert.strictEqual(gate.checks, 0);
 
     gate.granted = true;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -1301,7 +1302,7 @@ it.effect("after Alto lapses, Stop, cancel and Not now still work; starting work
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -1369,7 +1370,7 @@ it.effect("stopping one bot leaves what it handed on running and reports every i
     userTurn(world);
     const bots = yield* BotService;
     yield* bots.update({ id: QA.projectId, autonomy: "auto" });
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -1404,7 +1405,7 @@ it.effect("cancelling a hand-off leaves a same-root hand-off from another turn r
     userTurn(world);
     const bots = yield* BotService;
     const repository = yield* BotRepository;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,
@@ -1533,7 +1534,7 @@ it.effect("proposing an accepted bot again answers with the same card, not a sec
     yield* seed;
     userTurn(world);
     const bots = yield* BotService;
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const draft = {
       name: "Docs",
       role: "Documentation",
@@ -1567,7 +1568,7 @@ it.effect("a sibling still being dispatched is not taken for an abandoned one", 
     userTurn(world);
     const bots = yield* BotService;
     yield* bots.update({ id: QA.projectId, autonomy: "auto" });
-    const main = (yield* bots.resolveCaller({ threadId: MAIN.threadId, turnId: "turn-user" }))!;
+    const main = yield* mainCaller(bots);
     const toFrontend = yield* bots.delegate({
       caller: main,
       targetBotId: FRONTEND.projectId,

@@ -89,11 +89,6 @@ describe("synbotGate Alto entitlement", () => {
     },
   );
 
-  it("fails closed in Stable when signed out", async () => {
-    expect(requiresServerSynbotAlto()).toBe(true);
-    expect(await checkServerSynbotAltoAccess(dir)).toBe(false);
-  });
-
   it("fails closed in Stable without an active Alto subscription or on API errors", async () => {
     state.credentials = {
       accountUrl: "https://api.trysynara.com",

@@ -300,11 +300,6 @@ export const makeBotRepository = Effect.gen(function* () {
         SELECT ${delegationColumns} FROM bot_delegations
         WHERE request_id = ${requestId} ORDER BY created_at
       `.pipe(Effect.flatMap(delegations), Effect.mapError(storageError)),
-    deleteDelegationsForBot: (projectId) =>
-      sql`
-        DELETE FROM bot_delegations
-        WHERE from_project_id = ${projectId} OR to_project_id = ${projectId}
-      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
 
     listReactions: () =>
       sql<{

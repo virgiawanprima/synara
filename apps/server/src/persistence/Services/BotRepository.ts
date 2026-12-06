@@ -145,9 +145,6 @@ export interface BotRepositoryShape {
   readonly listDelegationsByRequest: (
     requestId: string,
   ) => Effect.Effect<readonly BotDelegationRecord[], BotRepositoryError>;
-  readonly deleteDelegationsForBot: (
-    projectId: ProjectId,
-  ) => Effect.Effect<void, BotRepositoryError>;
 
   /** Every reaction, oldest first within a message. */
   readonly listReactions: () => Effect.Effect<readonly BotReactionRecord[], BotRepositoryError>;
