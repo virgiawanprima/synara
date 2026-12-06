@@ -1,23 +1,27 @@
 // FILE: CardParts.tsx
-// Purpose: The pieces the work cards in a bot's thread share (the task, the hand-off's brief,
-//          the merge proof): the head (faces, a title with a quiet line under it, the state chip
-//          on the right), the state chip, the one checklist mark (a task's steps, the proof's
-//          checks), the engine chip (the provider's mark and the model's name) and "5m ago" that
-//          keeps itself current.
+// Purpose: The pieces every work card in a bot's thread shares (the hand-off, the task, the
+//          report, the merge proof): the head (faces, a title with a quiet line under it, the
+//          state chip on the right), the two faces of a hand-off joined by a dashed arrow, the
+//          state chip, the one checklist mark (a task's steps, the proof's checks, a report's
+//          outcome), the engine chip (the provider's mark and the model's name), the fold toggle
+//          and "5m ago" that keeps itself current.
 // Layer: SynBot thread UI
-// Exports: CARD_FACE, CardHead, StatusChip, StatusMark, MarkShape, MarkTone, ModelChip,
-//          useTimeAgo
+// Exports: CardHead, FacePath, StatusChip, StatusMark, MarkShape, MarkTone, ModelChip,
+//          FoldToggle, useTimeAgo
 
-import type { ModelSelection } from "@synara/contracts";
+import type { Bot, ModelSelection } from "@synara/contracts";
 import { formatModelDisplayName } from "@synara/shared/model";
 import type { ReactNode } from "react";
 
 import { useNowMs } from "~/hooks/useNowMs";
+import { useTranslation } from "~/i18n";
 import { formatRelativeTimeAgo } from "~/lib/relativeTime";
 
 import { ProviderIcon } from "../../ProviderIcon";
+import { BotFace } from "../BotFace";
 import { Chip, type Tone } from "../kit/controls";
-import type { IconName } from "../kit/Icon";
+import { Icon, type IconName } from "../kit/Icon";
+import type { MascotMood } from "../kit/mood";
 
 /** The faces' size in a card's head and folded line. */
 export const CARD_FACE = 22;
@@ -43,6 +47,28 @@ export function CardHead({
       </span>
       {status}
     </div>
+  );
+}
+
+/** The asking bot's face, a dashed arrow, the receiving bot's face. */
+export function FacePath({
+  from,
+  to,
+  toMood,
+}: {
+  readonly from: Bot | null;
+  readonly to: Bot | null;
+  readonly toMood: MascotMood;
+}) {
+  return (
+    <span className="face-path" aria-hidden>
+      <BotFace bot={from} size={CARD_FACE} mood="idle" />
+      <svg className="face-path__arrow" width="14" height="8" viewBox="0 0 14 8" fill="none">
+        <path d="M1 4h9" strokeWidth="1.4" strokeDasharray="1.5 2.5" strokeLinecap="round" />
+        <path d="M9.5 1.5 12 4l-2.5 2.5" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+      <BotFace bot={to} size={CARD_FACE} mood={toMood} />
+    </span>
   );
 }
 
@@ -140,5 +166,29 @@ export function ModelChip({ selection }: { readonly selection: ModelSelection })
     >
       {name}
     </Chip>
+  );
+}
+
+/** The chevron that folds a finished card to one line and opens it again. */
+export function FoldToggle({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = open ? t("synbot:cardFold") : t("synbot:cardUnfold");
+  return (
+    <button
+      type="button"
+      className="card-fold"
+      aria-expanded={open}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+    >
+      <Icon name="chevron-down" size="xs" />
+    </button>
   );
 }

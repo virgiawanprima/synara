@@ -3,9 +3,8 @@
 //          thread (`?bot=`; SynBot without it, or when it names a bot that is gone) and, when a
 //          task is open (`?task=`), its own thread in the right pane. When the window is too
 //          narrow for both, the task pane lies over the thread behind a scrim that closes it;
-//          narrower than a phone's width it takes the whole page. `?info=1` shows the bot's
-//          details in place of its chat. The bot sheet opens over it (`?new=bot`: New bot at its
-//          Bot step, then the parameter is dropped). Loading, a
+//          narrower than a phone's width it takes the whole page. The bot sheet opens over it
+//          (`?new=bot`: New bot at its Bot step, then the parameter is dropped). Loading, a
 //          failed load (with Retry) and a host without SynBot each have their own state.
 //          Synara's app rail and sidebar panel (SynbotSidebar) stay around it.
 // Layer: SynBot UI (route component for /synbot)
@@ -31,7 +30,6 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Spinner } from "../../ui/spinner";
 import { BotSheetHost } from "../editor/BotSheet";
 import { useBotEditor } from "../editor/botEditorStore";
-import { NewBotInChatRoute } from "../editor/NewBotInChat";
 import { CapsuleButton } from "../kit/controls";
 import { useOpenTask } from "../synbotNav";
 import { TaskPane } from "../thread/TaskPane";
@@ -174,12 +172,7 @@ export default function SynbotPage() {
   } else {
     content = (
       <>
-        <ThreadPane
-          key={bot.id}
-          bot={bot}
-          openWorkerThreadId={taskThreadId}
-          details={search.info === 1}
-        />
+        <ThreadPane key={bot.id} bot={bot} openWorkerThreadId={taskThreadId} />
         {taskThreadId ? (
           <>
             {taskOver ? (
@@ -214,7 +207,6 @@ export default function SynbotPage() {
     >
       {content}
       <BotSheetHost />
-      <NewBotInChatRoute />
     </div>
   );
 }

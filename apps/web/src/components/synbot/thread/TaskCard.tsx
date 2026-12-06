@@ -16,7 +16,7 @@ import { useMemo } from "react";
 import { useTranslation } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
-import { latestWorkStep } from "~/synbot/botThread.logic";
+import { latestWorkEntry } from "~/synbot/botThread.logic";
 import { deriveWorkLogEntries, type TimelineEntry } from "~/workLog";
 
 import { BotFace, taskMood } from "../BotFace";
@@ -27,6 +27,7 @@ import { useStopAction } from "./useStopAction";
 import { CARD_FACE, CardHead, StatusChip, StatusMark, useTimeAgo } from "./CardParts";
 import { InlineText } from "./ChoiceParts";
 import { queueReasonKey, taskStateKey, taskTone } from "./stateWords";
+import { workEntryDisplayParts } from "../../chat/TimelineWorkEntryRow";
 
 const ACTIVE: ReadonlySet<HubWorkState> = new Set(["queued", "starting", "working", "waiting"]);
 
@@ -70,7 +71,8 @@ function useWorkerStep(threadId: ThreadId | null, enabled: boolean): string | nu
       activeTurnId,
       latestTurnState: "running",
     }).map((entry) => ({ id: entry.id, kind: "work", createdAt: entry.createdAt, entry }));
-    return latestWorkStep(entries, activeTurnId);
+    const entry = latestWorkEntry(entries, activeTurnId);
+    return entry ? workEntryDisplayParts(entry).displayText : null;
   }, [ids, byId, activeTurnId]);
 }
 

@@ -8,22 +8,13 @@
 //          doing); SILENT replies and automation check-ins never show, and neither does a
 //          delegation's internal prompt (its brief stands in). Also where a hand-off stands once
 //          its delegation left the client's snapshot, and whether the running turn is a check-in.
-//          The asking bot's hand-offs of one request join into one plan card; the plan's
-//          progress and span, the bots still working on its hand-offs for the presence line,
-//          where a run of rows from one speaker ends (its face goes there), the first line of a
-//          brief, and the bot a proposal card created.
 // Layer: Web domain logic (pure)
-// Exports: BotThreadRow, PlanItem, buildBotThreadRows, latestWorkStep, replyStreaming,
+// Exports: BotThreadRow, buildBotThreadRows, latestWorkEntry, replyStreaming,
 //          delegationBriefFromPrompt, checkinTurnRunning, batonState, BatonState,
-//          withinBatonGrace, noticeDelegationId, planProgress, planSpan, runningOutgoing,
-//          presenceParts, delegationStep, runEnds, firstLine, createdBotOf
+//          withinBatonGrace, workingAfterReply
 
 import {
   BOT_DELEGATION_MESSAGE_PREFIX,
-  BOT_DELEGATION_TERMINAL_STATES,
-  type Bot,
-  type BotCard,
-  type BotDelegation,
   type BotDelegationState,
   type HubWorkItem,
   type TurnId,
@@ -40,12 +31,6 @@ import type { TimelineEntry, WorkLogEntry, WorkLogSynbotNotice } from "../workLo
 const SEPARATOR_GAP_MS = 60 * 60 * 1000;
 /** Messages from one side within five minutes sit close together. */
 const GROUP_MS = 5 * 60 * 1000;
-
-/** One hand-off in a plan card: the asking bot's copy of its `synbot.delegation` notice. */
-export interface PlanItem {
-  readonly entryId: string;
-  readonly notice: WorkLogSynbotNotice;
-}
 
 export type BotThreadRow =
   /** A centered date over what follows (`at`: when it is labeled from). */
@@ -73,9 +58,6 @@ export type BotThreadRow =
       readonly entryId: string;
       readonly notice: WorkLogSynbotNotice;
     }
-  /** The asking bot's hand-offs of one request (one each when the request is unknown), as
-   * one plan card: a line per bot. */
-  | { readonly kind: "plan"; readonly key: string; readonly items: readonly PlanItem[] }
   /** A worker status row (a worker notice no task card stands for). */
   | { readonly kind: "system"; readonly key: string; readonly entry: WorkLogEntry }
   /** A turn that failed (or paused at a usage limit), with its recovery. */
@@ -84,13 +66,7 @@ export type BotThreadRow =
   | { readonly kind: "task"; readonly key: string; readonly task: HubWorkItem };
 
 type Content = Exclude<BotThreadRow, { kind: "separator" }>;
-type Placed = {
-  readonly row: Content;
-  readonly at: number;
-  readonly iso: string;
-  /** A plan's request, which the next hand-off of the same request joins. */
-  readonly request?: string | null;
-};
+type Placed = { readonly row: Content; readonly at: number; readonly iso: string };
 
 const parse = (iso: string, fallback: number) => {
   const ms = Date.parse(iso);
@@ -133,12 +109,6 @@ export function delegationBriefFromPrompt(text: string): string | null {
   return brief.length > 0 ? brief : null;
 }
 
-/** The delegation a `synbot.delegation` notice is about (null for another shape). */
-export function noticeDelegationId(notice: WorkLogSynbotNotice): string | null {
-  const payload = notice.payload as { delegationId?: unknown } | null;
-  return typeof payload?.delegationId === "string" ? payload.delegationId : null;
-}
-
 /** Each delegation's brief from its `synbot.delegation` notices (either thread's copy). */
 function noticeBriefs(entries: readonly TimelineEntry[]): ReadonlyMap<string, string> {
   const briefs = new Map<string, string>();
@@ -157,13 +127,11 @@ function noticeBriefs(entries: readonly TimelineEntry[]): ReadonlyMap<string, st
  * The rows for a bot thread's timeline `entries` (oldest first) and the bot's Hub `tasks`
  * (those this thread started). Delegation briefs come from `briefOf` (the live delegation),
  * then the delegation's notice, then the brief inside its prompt; never the prompt itself.
- * Hand-offs in a row with the same request (`requestOf`, the live delegation's) share one plan.
  */
 export function buildBotThreadRows(input: {
   readonly entries: readonly TimelineEntry[];
   readonly tasks: readonly HubWorkItem[];
   readonly briefOf?: (delegationId: string) => string | null;
-  readonly requestOf?: (delegationId: string) => string | null;
 }): BotThreadRow[] {
   const tasksByWorker = new Map<string, HubWorkItem>();
   for (const task of input.tasks) {
@@ -219,26 +187,6 @@ export function buildBotThreadRows(input: {
       // The target chat shows a delegation as its received baton instead.
       if (notice.kind === "synbot.delegation" && work.id.endsWith(":to")) continue;
       if (notice.kind === "synbot.card.resolved") continue;
-      if (notice.kind === "synbot.delegation") {
-        const item: PlanItem = { entryId: work.id, notice };
-        const delegationId = noticeDelegationId(notice);
-        const request = delegationId ? (input.requestOf?.(delegationId) ?? null) : null;
-        const previous = placed.at(-1);
-        if (request !== null && previous?.row.kind === "plan" && previous.request === request) {
-          placed[placed.length - 1] = {
-            ...previous,
-            row: { ...previous.row, items: [...previous.row.items, item] },
-          };
-          continue;
-        }
-        placed.push({
-          row: { kind: "plan", key: `plan:${work.id}`, items: [item] },
-          at,
-          iso: entry.createdAt,
-          request,
-        });
-        continue;
-      }
       placed.push({
         row: { kind: "card", key: `card:${work.id}`, entryId: work.id, notice },
         at,
@@ -317,11 +265,12 @@ export function buildBotThreadRows(input: {
   return rows;
 }
 
-/** What the bot is doing now, for the typing row: the newest tool step of the running turn. */
-export function latestWorkStep(
+/** What the bot is doing now, for the typing row: the newest tool step of the running turn. It
+ * reads as in Synara's own transcript (TimelineWorkEntryRow's sentence and icon). */
+export function latestWorkEntry(
   entries: readonly TimelineEntry[],
   activeTurnId: TurnId | null | undefined,
-): string | null {
+): WorkLogEntry | null {
   if (!activeTurnId) return null;
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]!;
@@ -331,7 +280,7 @@ export function latestWorkStep(
     if (work.synbotNotice || work.synaraWorkerNotice) continue;
     if (work.tone !== "tool") continue;
     const step = work.displayToolTitle ?? work.toolTitle ?? work.label;
-    if (step.trim()) return step;
+    if (step.trim()) return work;
   }
   return null;
 }
@@ -418,130 +367,4 @@ export function batonState(input: {
   return !input.snapshotReady || withinBatonGrace(input.createdAt, input.nowMs)
     ? "sent"
     : "settled";
-}
-
-// ── Plans, presence and faces ────────────────────────────────────────
-
-type DelegationTimes = Pick<BotDelegation, "state" | "createdAt" | "startedAt" | "settledAt">;
-
-/** How many of a plan's hand-offs are over (done, failed or stopped) out of all of them. */
-export function planProgress(states: readonly BotDelegationState[]): {
-  readonly done: number;
-  readonly total: number;
-} {
-  return {
-    done: states.filter((state) => BOT_DELEGATION_TERMINAL_STATES.has(state)).length,
-    total: states.length,
-  };
-}
-
-/** When a plan's work began (its first hand-off's start, else when it was sent) and, once every
- * hand-off is over, when the last one ended (null while one still runs). */
-export function planSpan(delegations: readonly DelegationTimes[]): {
-  readonly start: string | null;
-  readonly end: string | null;
-} {
-  let start: string | null = null;
-  let end: string | null = null;
-  let open = delegations.length === 0;
-  for (const delegation of delegations) {
-    const began = delegation.startedAt ?? delegation.createdAt;
-    if (start === null || Date.parse(began) < Date.parse(start)) start = began;
-    if (!BOT_DELEGATION_TERMINAL_STATES.has(delegation.state)) {
-      open = true;
-      continue;
-    }
-    const ended = delegation.settledAt ?? delegation.startedAt ?? delegation.createdAt;
-    if (end === null || Date.parse(ended) > Date.parse(end)) end = ended;
-  }
-  return { start, end: open ? null : end };
-}
-
-/** The asking thread's hand-offs a bot is working on now (sent or working), oldest first. */
-export function runningOutgoing<
-  T extends Pick<BotDelegation, "fromThreadId" | "state" | "createdAt">,
->(delegations: readonly T[], threadId: string): T[] {
-  return delegations
-    .filter(
-      (delegation) =>
-        delegation.fromThreadId === threadId &&
-        (delegation.state === "sent" || delegation.state === "working"),
-    )
-    .toSorted((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
-}
-
-/**
- * How a running hand-off reads: "Waiting for you" while its bot waits on the user (an approval
- * or a question in its own chat; the hand-off itself still counts as running), else its state.
- */
-export function delegationShownState<S extends string>(
-  state: S,
-  botStatus: string | null | undefined,
-): S | "waiting" {
-  return (state === "sent" || state === "working") && botStatus === "waiting" ? "waiting" : state;
-}
-
-/** Who a presence line names: the first two, then "and N more". */
-export function presenceParts<T>(
-  items: readonly T[],
-  shown = 2,
-): {
-  readonly shown: readonly T[];
-  readonly more: number;
-} {
-  if (items.length <= shown) return { shown: items, more: 0 };
-  return { shown: items.slice(0, shown - 1), more: items.length - (shown - 1) };
-}
-
-/** What a hand-off's bot is doing, when its tasks say: the step under way, else null. */
-export function delegationStep(
-  delegation: Pick<BotDelegation, "taskIds">,
-  tasks: readonly Pick<HubWorkItem, "id" | "progress">[],
-): string | null {
-  for (const id of delegation.taskIds) {
-    const task = tasks.find((entry) => entry.id === id);
-    const step = task?.progress?.steps.find((entry) => entry.status === "inProgress");
-    if (step) return step.text;
-  }
-  return null;
-}
-
-/**
- * For each row's speaker (null: no one, a centered line or the user), whether its run of rows
- * from that speaker ends there: the face sits at a run's last row, as in a message group.
- */
-export function runEnds(speakers: readonly (string | null)[]): boolean[] {
-  return speakers.map((speaker, index) => speaker !== null && speakers[index + 1] !== speaker);
-}
-
-/** A brief's first non-empty line, for a one-line place. */
-export function firstLine(text: string): string {
-  return (
-    text
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line.length > 0) ?? ""
-  );
-}
-
-/**
- * The bot an answered proposal or suggestion card created: its one chosen draft, matched by
- * name among bots created after the card. Null when it cannot tell (several, or none found).
- */
-export function createdBotOf<T extends Pick<Bot, "kind" | "name" | "createdAt">>(
-  card: Pick<BotCard, "kind" | "drafts" | "createdAt">,
-  optionId: string,
-  bots: readonly T[],
-): T | null {
-  if (card.kind !== "bot-proposal" && card.kind !== "bot-suggestions") return null;
-  const match = /^create:(\d+)$/.exec(optionId);
-  if (!match) return null;
-  const draft = card.drafts?.[Number(match[1])];
-  if (!draft) return null;
-  const since = Date.parse(card.createdAt);
-  const found = bots.filter(
-    (bot) =>
-      bot.kind !== "main" && bot.name === draft.name.trim() && !(Date.parse(bot.createdAt) < since),
-  );
-  return found.length === 1 ? found[0]! : null;
 }

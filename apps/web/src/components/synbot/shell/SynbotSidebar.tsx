@@ -1,11 +1,9 @@
 // FILE: SynbotSidebar.tsx
 // Purpose: HoloBot's sidebar in Synara's sidebar panel on the SynBot page (shell/Sidebar.tsx,
 //          PinnedTiles.tsx, ConversationRow.tsx and SidebarFoot.tsx): SynBot with its star and
-//          the pinned bots as tiles three to a row; "My bots", a row per other bot with its face,
-//          name, time and a status line (its last word, "Waiting for you: …" in amber, or what
-//          it is doing). A bot's state sits on its face (OpenBot's "mood by priority"): an amber
-//          ring while it waits for the user, a blue one while it works, else a corner badge for
-//          how its latest work ended until its chat is opened (botOutcome.logic.ts). A bot's actions
+//          the pinned bots as tiles three to a row (an amber dot while one waits for the user, a
+//          blue one while it works); "My bots", a row per other bot with its face, name, time
+//          and a status line (its last word, "Waiting for you", or its work). A bot's actions
 //          (Open, Edit, Pin or Unpin, Stop while it works, Remove) open in Synara's context menu
 //          (native on desktop) from a right-click, the keyboard's menu key or the row's "…"
 //          button. The foot has New bot, and Stop all while there is something to stop. While
@@ -18,8 +16,6 @@ import { useSearch } from "@tanstack/react-router";
 import {
   memo,
   useCallback,
-  useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -34,13 +30,6 @@ import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
 import { EllipsisIcon } from "~/lib/icons";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
-import {
-  botOutcomeBadge,
-  botRing,
-  latestBotOutcome,
-  type BotOutcomeKind,
-} from "~/synbot/botOutcome.logic";
-import { useBotOutcomeSeenStore } from "~/synbot/botOutcomeSeenStore";
 import { latestBotPreview, listTime } from "~/synbot/botPreview.logic";
 import { askToRemoveBot, askToStopAllBots, setBotPinned, stopBots } from "~/synbot/synbotActions";
 import {
@@ -57,7 +46,7 @@ import { Badge } from "../../ui/badge";
 import { Skeleton } from "../../ui/skeleton";
 import { BotFace, botMood } from "../BotFace";
 import { useBotEditor } from "../editor/botEditorStore";
-import { CapsuleButton } from "../kit/controls";
+import { CapsuleButton, Dot, type DotTone } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenBot } from "../synbotNav";
 import { useBotStatusLine } from "../useBotStatusLine";
@@ -70,32 +59,6 @@ const TIME_CHECK_MS = 60_000;
 const SKELETON_ROWS = 3;
 
 type BotMenuAction = "open" | "edit" | "toggle-pin" | "stop" | "remove";
-
-/** The corner badge `bot`'s face shows in the list: its latest outcome while it rests, until
- * its chat is opened (the open chat shows it, so its own row never does). */
-function useOutcomeBadge(bot: Bot, selected: boolean): BotOutcomeKind | null {
-  const data = useSynbotStore((store) => store.data);
-  const outcome = useMemo(() => latestBotOutcome(data, bot.id), [bot.id, data]);
-  const seenAt = useBotOutcomeSeenStore((store) => store.seenAtByBotId[bot.id]);
-  return selected ? null : botOutcomeBadge(bot.status, outcome, seenAt);
-}
-
-/** The bot's state in words for its row's or tile's name ("waiting for you", "done"). */
-function useFaceStateWords() {
-  const { t } = useTranslation();
-  return useCallback(
-    (status: Bot["status"], badge: BotOutcomeKind | null): string | null => {
-      if (status === "waiting") return t("synbot:faceState_waiting");
-      if (status === "working") return t("synbot:faceState_working");
-      if (status === "paused") return t("synbot:faceState_paused");
-      if (badge === "good") return t("synbot:faceState_done");
-      if (badge === "bad") return t("synbot:faceState_failed");
-      if (badge === "warn") return t("synbot:faceState_doneWithProblems");
-      return null;
-    },
-    [t],
-  );
-}
 
 /** Where a bot's menu opens: at the pointer, or under the control for the keyboard's menu key
  * (its event has no pointer position) and the "…" button. */
@@ -208,19 +171,21 @@ function Tile({
 }) {
   const { t } = useTranslation();
   const openBot = useOpenBot();
-  const outcome = useOutcomeBadge(bot, selected);
-  // SynBot's star holds the corner: its face shows the ring alone.
-  const badge = bot.kind === "main" ? null : outcome;
-  const stateWords = useFaceStateWords();
-  const state = stateWords(bot.status, badge);
+  const waiting = bot.status === "waiting";
+  const busy = bot.status === "working";
+  const state = waiting
+    ? t("synbot:status_waiting")
+    : busy
+      ? t("synbot:isWorking", { name: bot.name })
+      : undefined;
   return (
     <div className={`tile${selected ? " tile--selected" : ""}`}>
       <button
         type="button"
         className="tile__main"
         aria-current={selected || undefined}
-        aria-label={state ? t("synbot:botWithState", { name: bot.name, state }) : bot.name}
-        title={state ?? undefined}
+        aria-label={state ? `${bot.name}, ${state}` : bot.name}
+        title={state}
         onClick={() => openBot(bot)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -229,13 +194,7 @@ function Tile({
         }}
       >
         <span className="tile__mascot">
-          <BotFace
-            bot={bot}
-            size="tile"
-            mood={botMood(bot.status)}
-            ring={botRing(bot.status)}
-            badge={badge}
-          />
+          <BotFace bot={bot} size="tile" mood={botMood(bot.status)} />
           {bot.kind === "main" ? (
             <span className="tile__star" aria-hidden>
               <Icon name="star" size="xs" />
@@ -244,6 +203,7 @@ function Tile({
         </span>
         <span className="tile__name">
           <span className="tile__label">{bot.name}</span>
+          {waiting || busy ? <Dot tone={waiting ? "attention" : "active"} small /> : null}
         </span>
       </button>
       <BotMoreButton bot={bot} className="tile__more" onOpen={onMenu} />
@@ -254,7 +214,6 @@ function Tile({
 function ConversationRow({
   face,
   title,
-  label,
   time,
   status,
   tone,
@@ -265,27 +224,20 @@ function ConversationRow({
 }: {
   readonly face: ReactNode;
   readonly title: string;
-  /** The row's name with the bot's state in words; the time and the line describe it. */
-  readonly label: string;
   readonly time: string | null;
   readonly status: string;
-  readonly tone: "attention" | "muted";
+  readonly tone: DotTone;
   readonly selected: boolean;
   readonly more: ReactNode;
   readonly onSelect: () => void;
   readonly onContextMenu: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
-  const id = useId();
-  const statusId = `${id}-status`;
-  const timeId = `${id}-time`;
   return (
     <div className={`conversation${selected ? " conversation--selected" : ""}`}>
       <button
         type="button"
         className="conversation__main"
         aria-current={selected || undefined}
-        aria-label={label}
-        aria-describedby={time ? `${statusId} ${timeId}` : statusId}
         onClick={onSelect}
         onContextMenu={onContextMenu}
       >
@@ -293,17 +245,13 @@ function ConversationRow({
         <span className="conversation__text">
           <span className="conversation__top">
             <span className="conversation__title">{title}</span>
-            {time ? (
-              <span id={timeId} className="conversation__time">
-                {time}
-              </span>
-            ) : null}
+            {time ? <span className="conversation__time">{time}</span> : null}
           </span>
-          {/* One line: amber while the bot waits for you; its state is on the face. */}
+          {/* The last word alone (HoloBot's list); a dot on the right only when the bot is
+              working or waiting for you. */}
           <span className={`conversation__status conversation__status--${tone}`}>
-            <span id={statusId} className="conversation__preview">
-              {status}
-            </span>
+            <span className="conversation__preview">{status}</span>
+            {tone === "attention" || tone === "active" ? <Dot tone={tone} small /> : null}
           </span>
         </span>
       </button>
@@ -327,9 +275,6 @@ const BotRow = memo(function BotRow({
   const { settings } = useAppSettings();
   const openBot = useOpenBot();
   const statusLine = useBotStatusLine();
-  const badge = useOutcomeBadge(bot, selected);
-  const stateWords = useFaceStateWords();
-  const state = stateWords(bot.status, badge);
   const data = useSynbotStore((store) => store.data);
   const tasks = useMemo(() => tasksForBot(data, bot.id), [bot.id, data]);
   // A hand-off's preview prefers the live delegation's brief to the one read from its prompt.
@@ -364,20 +309,11 @@ const BotRow = memo(function BotRow({
     : null;
   return (
     <ConversationRow
-      face={
-        <BotFace
-          bot={bot}
-          size="row"
-          mood={botMood(bot.status)}
-          ring={botRing(bot.status)}
-          badge={badge}
-        />
-      }
+      face={<BotFace bot={bot} size="row" mood={botMood(bot.status)} />}
       title={bot.name}
-      label={state ? t("synbot:botWithState", { name: bot.name, state }) : bot.name}
       time={time}
       status={status}
-      tone={waiting ? "attention" : "muted"}
+      tone={waiting ? "attention" : busy ? "active" : "muted"}
       selected={selected}
       more={<BotMoreButton bot={bot} className="conversation__more" onOpen={onMenu} />}
       onSelect={() => openBot(bot)}
@@ -451,15 +387,6 @@ export function SynbotSidebar() {
   const activeBotId = selectedBot(data, search.bot)?.id ?? null;
   const tiles = main ? [main, ...pinned] : pinned;
   const stoppable = synbotHasStoppableWork(data);
-  // The open chat shows how its bot's work ended: that outcome counts as seen.
-  const markSeen = useBotOutcomeSeenStore((store) => store.markSeen);
-  const activeOutcomeAt = useMemo(
-    () => (activeBotId ? (latestBotOutcome(data, activeBotId)?.at ?? null) : null),
-    [activeBotId, data],
-  );
-  useEffect(() => {
-    if (activeBotId && activeOutcomeAt) markSeen(activeBotId, activeOutcomeAt);
-  }, [activeBotId, activeOutcomeAt, markSeen]);
 
   let body: ReactNode;
   if (status === "subscription_required") {

@@ -1,29 +1,19 @@
 // FILE: BotFields.tsx
 // Purpose: A bot's working defaults as one control each, shared by New bot (its "Where does it
-//          start?" step), the coding team sheet and a bot's details (BotForm.tsx): where it works
-//          (every project, or the ones checked), its engine (the task engine also offers "Tasks
-//          use the chat engine"), what it does with new work (each choice says what it means),
-//          its pinned skills, and the folders it keeps to (a labelled field with its hint). The
-//          menus are rows: the setting's name, its value, a chevron; a hairline between rows.
+//          start?" step) and the bot sheet (Edit, the coding team): where it works (every
+//          project, or the ones checked), its engine (the task engine also offers "Tasks use
+//          the chat engine"), what it does with new work (each choice says what it means), and
+//          the folders it keeps to (a labelled field with its hint). The menus are rows: the
+//          setting's name, its value, a chevron; a hairline between rows.
 // Layer: SynBot editor UI
-// Exports: BotFieldRows, ProjectsField, EngineField, AutonomyField, useAutonomyChoices,
-//          SkillsField, FoldersField
+// Exports: BotFieldRows, ProjectsField, EngineField, AutonomyField, FoldersField
 
-import {
-  BOT_PINNED_SKILLS_MAX,
-  type BotAutonomy,
-  type BotPinnedSkill,
-  type ModelSelection,
-  type ProjectId,
-} from "@synara/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, type ReactNode } from "react";
+import type { BotAutonomy, ModelSelection, ProjectId } from "@synara/contracts";
+import type { ReactNode } from "react";
 
 import { ProjectSidebarIcon } from "~/components/ProjectSidebarIcon";
 import { ProviderIcon } from "~/components/ProviderIcon";
-import { buildSettingsSkillGroups } from "~/components/settings/skillsSettingsModel";
 import { useTranslation } from "~/i18n";
-import { skillsCatalogQueryOptions } from "~/lib/providerDiscoveryReactQuery";
 import { ChevronDownIcon, CircleQuestionIcon, PlayIcon } from "~/lib/icons";
 
 import { Field, TextField } from "../kit/controls";
@@ -187,15 +177,21 @@ export function EngineField({
   );
 }
 
-/** What a bot may do with new work, each choice with what it means and its glyph. */
-export function useAutonomyChoices(): readonly {
+/** What it does when work is handed to it: start on its own, or ask first. */
+export function AutonomyField({
+  value,
+  onChange,
+}: {
   readonly value: BotAutonomy;
-  readonly label: string;
-  readonly detail: string;
-  readonly glyph: ReactNode;
-}[] {
+  readonly onChange: (value: BotAutonomy) => void;
+}) {
   const { t } = useTranslation();
-  return [
+  const choices: readonly {
+    readonly value: BotAutonomy;
+    readonly label: string;
+    readonly detail: string;
+    readonly glyph: ReactNode;
+  }[] = [
     {
       value: "auto",
       label: t("synbotEditor:autonomyAuto"),
@@ -209,39 +205,18 @@ export function useAutonomyChoices(): readonly {
       glyph: <CircleQuestionIcon className="size-4" />,
     },
   ];
-}
-
-/** The autonomy choices as menu entries, the current one checked. */
-export function autonomyMenuItems(
-  choices: ReturnType<typeof useAutonomyChoices>,
-  value: BotAutonomy,
-  onChange: (value: BotAutonomy) => void,
-): MenuEntry[] {
-  return choices.map((choice) => ({
-    id: choice.value,
-    label: choice.label,
-    detail: choice.detail,
-    glyph: choice.glyph,
-    checked: value === choice.value,
-    onSelect: () => onChange(choice.value),
-  }));
-}
-
-/** What it does when work is handed to it: start on its own, or ask first. */
-export function AutonomyField({
-  value,
-  onChange,
-}: {
-  readonly value: BotAutonomy;
-  readonly onChange: (value: BotAutonomy) => void;
-}) {
-  const { t } = useTranslation();
-  const choices = useAutonomyChoices();
   const current = choices.find((choice) => choice.value === value);
   return (
     <MenuRow
       label={t("synbotEditor:newWork")}
-      items={autonomyMenuItems(choices, value, onChange)}
+      items={choices.map((choice) => ({
+        id: choice.value,
+        label: choice.label,
+        detail: choice.detail,
+        glyph: choice.glyph,
+        checked: value === choice.value,
+        onSelect: () => onChange(choice.value),
+      }))}
       value={
         <span className="bot-row__item">
           {current?.glyph}
@@ -252,77 +227,13 @@ export function AutonomyField({
   );
 }
 
-/** The skills it always has at hand, checked in a menu that stays open (at most the contract's
- * limit). The catalog is Synara's skill folders. */
-export function SkillsField({
-  value,
-  onChange,
-}: {
-  readonly value: readonly BotPinnedSkill[];
-  readonly onChange: (value: readonly BotPinnedSkill[]) => void;
-}) {
-  const { t } = useTranslation();
-  const catalogQuery = useQuery(skillsCatalogQueryOptions());
-  const skillGroups = useMemo(
-    () => buildSettingsSkillGroups(catalogQuery.data?.skills ?? []),
-    [catalogQuery.data?.skills],
-  );
-  const pinnedPaths = new Set(value.map((skill) => skill.path));
-  const items: MenuEntry[] =
-    skillGroups.length === 0
-      ? [
-          {
-            id: "none",
-            label: catalogQuery.isLoading
-              ? t("synbotEditor:skillsLoading")
-              : catalogQuery.isError
-                ? t("synbotEditor:skillsFailed")
-                : t("synbotEditor:noSkills"),
-            disabled: true,
-            onSelect: () => undefined,
-          },
-        ]
-      : skillGroups.map((group) => {
-          const path = group.primarySkill.path;
-          const checked = pinnedPaths.has(path);
-          return {
-            id: path,
-            label: group.displayName,
-            checked,
-            keepOpen: true,
-            disabled: !checked && value.length >= BOT_PINNED_SKILLS_MAX,
-            onSelect: () =>
-              onChange(
-                checked
-                  ? value.filter((skill) => skill.path !== path)
-                  : [...value, { name: group.primarySkill.name, path }],
-              ),
-          };
-        });
-  return (
-    <MenuRow
-      label={t("synbotEditor:skills")}
-      items={items}
-      value={
-        value.length > 0 ? (
-          <span className="bot-row__item-name">{value.map((skill) => skill.name).join(", ")}</span>
-        ) : (
-          <span className="bot-row__placeholder">{t("synbotEditor:chooseSkills")}</span>
-        )
-      }
-    />
-  );
-}
-
 /** The folders it keeps to inside its projects: comma-separated globs, optional. */
 export function FoldersField({
   value,
   onChange,
-  onBlur,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly onBlur?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -332,7 +243,6 @@ export function FoldersField({
         onChange={onChange}
         placeholder={t("synbotEditor:pathsPlaceholder")}
         aria-label={t("synbotEditor:paths")}
-        {...(onBlur ? { onBlur } : {})}
       />
     </Field>
   );

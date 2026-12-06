@@ -1,45 +1,43 @@
 // FILE: SynbotCards.tsx
 // Purpose: SynBot's cards in a bot's thread: choice cards (suggestions, proposals, Start / Not
-//          now, git init) answered through bots.cardAction, folding to one check line once
-//          answered ("Created Docs index ›" when the answer made a bot); a hand-off as the plan
-//          card in the asking bot's thread (PlanCard, a line per bot) and the brief card in the
-//          receiving bot's (BatonCard); the report that stands in for the requester's wake-up
-//          message, as one result card per hand-off ("Frontend finished", its result, "✓ Done"
-//          and Open chat); and the quiet "From <bot>" line in a chat a bot wrote to. The same
-//          cards render in Synara's transcript when a bot thread opens there (SynbotNoticeRow).
-//          A choice card's letters answer it while it has focus.
+//          now, git init) answered through bots.cardAction; a hand-off as a baton card in both
+//          bots' threads (BatonCard); the report that stands in for the requester's wake-up
+//          message, as a timeline of its hand-offs; and the quiet "From <bot>" line in a chat a
+//          bot wrote to. The same cards render in Synara's transcript when a bot thread opens
+//          there (SynbotNoticeRow). A choice card's letters answer it while it has focus.
 // Layer: SynBot thread UI
 // Exports: SynbotCard, MessageFromRow, delegationStartCard, isLineCard
 
 import {
+  BOT_DELEGATION_TERMINAL_STATES,
   BotCard,
   BotControlNotice,
+  BotDelegationNotice,
   BotReportNotice,
   type BotDelegationState,
   type ProjectId,
   type ThreadId,
 } from "@synara/contracts";
 import { Option, Schema } from "effect";
-import type { ReactNode } from "react";
 
 import { useTranslation } from "~/i18n";
-import { createdBotOf } from "~/synbot/botThread.logic";
 import { botById, delegationById } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
 import type { WorkLogSynbotNotice } from "~/workLog";
 
-import { BotFace } from "../BotFace";
+import { BotFace, delegationMood } from "../BotFace";
 import { IconButton } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenBot } from "../synbotNav";
 import { BatonCard, type BatonStart } from "./BatonCard";
+import { CARD_FACE, CardHead, StatusChip, StatusMark, useTimeAgo } from "./CardParts";
 import { LETTERS, letterKeyHandler } from "./cardKeys";
 import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
-import { PlanCard } from "./PlanCard";
-import { delegationStateKey, delegationTone, resultHeadKey } from "./stateWords";
+import { delegationStateKey, delegationTone } from "./stateWords";
 import { useCardAnswer } from "./useCardAnswer";
 
 const decodeCard = Schema.decodeUnknownOption(BotCard);
+const decodeDelegationNotice = Schema.decodeUnknownOption(BotDelegationNotice);
 const decodeReportNotice = Schema.decodeUnknownOption(BotReportNotice);
 const decodeControlNotice = Schema.decodeUnknownOption(BotControlNotice);
 
@@ -54,14 +52,8 @@ function BotChoiceCard({
   readonly threadId: ThreadId | null;
   readonly resolution: WorkLogSynbotNotice["resolution"];
 }) {
-  const { t } = useTranslation();
   const { pending, answered, answer } = useCardAnswer(card, threadId);
   const chosen = resolution ?? answered;
-  const openBot = useOpenBot();
-  // The bot this answer made, when the card can tell which one it is.
-  const created = useSynbotStore((store) =>
-    chosen ? createdBotOf(card, chosen.optionId, store.data.bots) : null,
-  );
   const open = chosen === null && threadId !== null;
   const close = card.options.find((option) => option.tone === "dismiss");
   const choices = card.options.filter((option) => option.tone !== "dismiss");
@@ -117,24 +109,10 @@ function BotChoiceCard({
         // Answered: one quiet confirmation line reads as done. Rendering the pick as a
         // disabled button instead looked exactly like the unanswered card, so a created
         // bot left the user guessing whether anything had happened.
-        created ? (
-          <button
-            type="button"
-            className="choice__chosen choice__created"
-            onClick={() => openBot(created)}
-          >
-            <BotFace bot={created} size={20} mood="idle" still />
-            <span className="choice__created-name">
-              {t("synbot:createdBot", { name: created.name })}
-            </span>
-            <span aria-hidden>›</span>
-          </button>
-        ) : (
-          <p className="choice__chosen">
-            <Icon name="check" size="sm" />
-            {chosen.label}
-          </p>
-        )
+        <p className="choice__chosen">
+          <Icon name="check" size="sm" />
+          {chosen.label}
+        </p>
       ) : rows.length > 0 ? (
         <ChoiceRows rows={rows} open={open} disabled={pending !== null} onPick={pick} />
       ) : null}
@@ -145,38 +123,35 @@ function BotChoiceCard({
 // ── Delegations ──────────────────────────────────────────────────────
 
 /**
- * In the target's thread (and in Synara's transcript): the hand-off another bot sent, as its
- * brief card. `start` is the delegation's start card when the thread shows it here instead.
+ * In the target's thread (and in Synara's transcript): the hand-off another bot sent, as a
+ * baton. `start` is the delegation's start card when the thread shows it here instead.
  */
 export function MessageFromRow({
   delegationId,
   brief,
   createdAt,
   start,
-  face,
 }: {
   readonly delegationId: string;
   readonly brief: string | null;
   readonly createdAt?: string | null;
   readonly start?: BatonStart | null;
-  /** The asking bot's face beside the card, in a bot's own thread. */
-  readonly face?: ReactNode;
 }) {
   return (
     <div className="row row--group row--bot">
-      {face}
       <BatonCard
         delegationId={delegationId}
         brief={brief}
         createdAt={createdAt ?? null}
+        side="to"
         start={start ?? null}
       />
     </div>
   );
 }
 
-/** A delegation's start card on its own (no hand-off message yet): the hand-off's brief card,
- * its brief from the live delegation (the card's own text once the delegation is gone). */
+/** A delegation's start card on its own (no hand-off message yet): the hand-off's baton, its
+ * brief from the live delegation (the card's own text once the delegation is gone). */
 function StartBaton({
   card,
   delegationId,
@@ -197,6 +172,7 @@ function StartBaton({
       toBotId={card.botId}
       brief={brief}
       createdAt={card.createdAt}
+      side="to"
       start={{ card, threadId, resolution }}
     />
   );
@@ -213,72 +189,130 @@ export function delegationStartCard(notice: WorkLogSynbotNotice): BotCard | null
 
 // ── Reports ──────────────────────────────────────────────────────────
 
-/** One hand-off in a report: who did it, how it ended and its result. */
+/** One hand-off in a report: who asked (unknown once it left the snapshot), who did it, how it
+ * ended and its result. */
 interface ReportLine {
   readonly id: string;
+  readonly fromBotId: ProjectId | null;
   readonly toBotId: ProjectId;
   readonly state: BotDelegationState;
   readonly resultSummary: string | null;
 }
 
-/** One hand-off's result: "<Bot> finished" (failed, was stopped) with its face, the result,
- * then a grey strip with how it ended and Open chat. */
-function ResultCard({ line }: { readonly line: ReportLine }) {
-  const { t } = useTranslation();
-  const openBot = useOpenBot();
-  const bot = useSynbotStore((store) => botById(store.data, line.toBotId));
-  const name = bot?.name ?? t("synbot:removedBot");
-  const head = resultHeadKey(line.state);
-  const tone = delegationTone(line.state);
-  return (
-    <div className="result-card" data-state={line.state}>
-      <div className="result-card__body">
-        <p className="result-card__head">
-          <BotFace bot={bot} size={20} mood="idle" still />
-          <span className="result-card__title">{head ? t(head, { name }) : name}</span>
-        </p>
-        {line.resultSummary ? (
-          <p className="result-card__text">
-            <InlineText text={line.resultSummary} />
-          </p>
-        ) : null}
-      </div>
-      <div className="result-card__foot">
-        <span className={`result-card__outcome result-card__outcome--${tone}`}>
-          {line.state === "completed" ? <Icon name="check" size="xs" /> : null}
-          {t(delegationStateKey(line.state))}
-        </span>
-        {bot ? (
-          <button type="button" className="result-card__open" onClick={() => openBot(bot)}>
-            {t("synbot:result_openChat")}
-            <span aria-hidden>›</span>
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
+/** Settlement records whether the hand-off ended, without judging its reply as successful. */
+function reportOutcome(states: readonly BotDelegationState[]): "completed" | "failed" | "working" {
+  if (states.some((state) => !BOT_DELEGATION_TERMINAL_STATES.has(state))) return "working";
+  return states.some((state) => state === "failed") ? "failed" : "completed";
 }
 
-/** The report that woke the requester: one result card per hand-off. Live delegations first;
- * the notice's own copy covers ones that left the snapshot. */
+/** The report that woke the requester: a head (the asking bot, "Report · 2 hand-offs", when,
+ * and the outcome), then a timeline of each hand-off's bot, how it ended and its result, then
+ * the outcome. Live delegations first; the notice's own copy covers ones that left the
+ * snapshot. */
 function ReportCard({ notice }: { readonly notice: BotReportNotice }) {
+  const { t } = useTranslation();
+  const openBot = useOpenBot();
   const data = useSynbotStore((store) => store.data);
-  const lines = notice.delegationIds.flatMap((id): ReportLine[] => {
+  const delegations = notice.delegationIds.flatMap((id): ReportLine[] => {
     const live = delegationById(data, id);
     if (live) {
-      return [{ id, toBotId: live.toBotId, state: live.state, resultSummary: live.resultSummary }];
+      return [
+        {
+          id,
+          fromBotId: live.fromBotId,
+          toBotId: live.toBotId,
+          state: live.state,
+          resultSummary: live.resultSummary,
+        },
+      ];
     }
     const kept = notice.entries?.find((entry) => entry.delegationId === id);
     return kept
-      ? [{ id, toBotId: kept.toBotId, state: kept.state, resultSummary: kept.resultSummary }]
+      ? [
+          {
+            id,
+            fromBotId: null,
+            toBotId: kept.toBotId,
+            state: kept.state,
+            resultSummary: kept.resultSummary,
+          },
+        ]
       : [];
   });
-  if (lines.length === 0) return null;
+  const outcome = reportOutcome(delegations.map((delegation) => delegation.state));
+  const failed = delegations.filter((delegation) => delegation.state === "failed").length;
+  const asker = botById(
+    data,
+    delegations.find((delegation) => delegation.fromBotId)?.fromBotId ?? null,
+  );
+  const outcomeLabel =
+    outcome === "completed"
+      ? t("synbot:reportFinished")
+      : outcome === "failed"
+        ? t("synbot:reportFailed", { count: failed })
+        : t("synbot:reportGoing");
+  const when = useTimeAgo(notice.createdAt);
   return (
     <article className="report">
-      {lines.map((line) => (
-        <ResultCard key={line.id} line={line} />
-      ))}
+      <CardHead
+        faces={<BotFace bot={asker} size={CARD_FACE} mood="idle" />}
+        title={t("synbot:reportHandoffs", { count: notice.delegationIds.length })}
+        sub={when}
+        status={
+          <StatusChip tone={delegationTone(outcome)} label={t(delegationStateKey(outcome))} />
+        }
+      />
+      <ol className="timeline">
+        {delegations.map((delegation) => {
+          const bot = botById(data, delegation.toBotId);
+          return (
+            <li key={delegation.id} className="timeline__item">
+              <span className="timeline__rail" aria-hidden>
+                <BotFace bot={bot} size={22} mood={delegationMood(delegation.state)} />
+                <span className="timeline__line" />
+              </span>
+              <div className="timeline__body">
+                <p className="timeline__head">
+                  {bot ? (
+                    <button
+                      type="button"
+                      className="timeline__name"
+                      title={t("synbot:openBot", { name: bot.name })}
+                      onClick={() => openBot(bot)}
+                    >
+                      {bot.name}
+                    </button>
+                  ) : (
+                    <span>{t("synbot:removedBot")}</span>
+                  )}
+                  <span
+                    className={`timeline__state timeline__state--${delegationTone(delegation.state)}`}
+                  >
+                    {t(delegationStateKey(delegation.state))}
+                  </span>
+                </p>
+                {delegation.resultSummary ? (
+                  <p className="timeline__text">
+                    <InlineText text={delegation.resultSummary} />
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+        <li className="timeline__item timeline__item--end">
+          <span className="timeline__rail" aria-hidden>
+            {outcome === "failed" ? (
+              <StatusMark shape="cross" tone="bad" />
+            ) : (
+              <StatusMark shape="dot" />
+            )}
+          </span>
+          <div className="timeline__body">
+            <p className="timeline__head timeline__head--end">{outcomeLabel}</p>
+          </div>
+        </li>
+      </ol>
     </article>
   );
 }
@@ -312,10 +346,21 @@ export function SynbotCard({
   readonly threadId: ThreadId | null;
 }) {
   switch (notice.kind) {
-    case "synbot.delegation":
-      // The target chat shows the delegation as its "Message from" row instead; here it is a
-      // plan of one (a bot's own thread joins a request's hand-offs into one plan).
-      return entryId.endsWith(":to") ? null : <PlanCard items={[{ entryId, notice }]} />;
+    case "synbot.delegation": {
+      // The target chat shows the delegation as its "Message from" row instead.
+      if (entryId.endsWith(":to")) return null;
+      const decoded = decodeDelegationNotice(notice.payload);
+      return Option.isSome(decoded) ? (
+        <BatonCard
+          delegationId={decoded.value.delegationId}
+          fromBotId={decoded.value.fromBotId}
+          toBotId={decoded.value.toBotId}
+          brief={decoded.value.brief}
+          createdAt={decoded.value.createdAt}
+          side="from"
+        />
+      ) : null;
+    }
     case "synbot.card": {
       const decoded = decodeCard(notice.payload);
       if (Option.isNone(decoded)) return null;

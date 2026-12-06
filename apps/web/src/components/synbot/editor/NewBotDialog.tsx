@@ -5,12 +5,10 @@
 //          (look, name, role, or a template), and where it starts (projects, engine, new work:
 //          the same rows as the bot sheet's, BotFields.tsx; then instructions). Those are only
 //          defaults: in its chat the user can ask it to work in another project or on another
-//          engine. Create on the last step sends `bots.create` through botCreate.ts (one request
-//          id per submit, reused when the same submit is retried). The plain New bot on this
-//          computer happens in SynBot's chat instead (NewBotInChat); this dialog keeps the
-//          templates, another computer's page and a window without SynBot's chat.
+//          engine. Create on the last step sends `bots.create` (one request id per submit,
+//          reused when the same submit is retried).
 // Layer: SynBot editor UI
-// Exports: NewBotDialog, choosesComputer
+// Exports: NewBotDialog
 
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -19,12 +17,16 @@ import {
   type Bot,
 } from "@synara/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { describeErrorMessage } from "@synara/shared/errorMessages";
 
+import { resolveSaveAttemptRequestId } from "~/components/chat/group/groupSettingsDialog.logic";
 import { useWorkspaceComputers } from "~/components/hosts/ComputerPicker";
 import { useOpenBot } from "~/components/synbot/synbotNav";
 import { useTranslation } from "~/i18n";
 import { readExecutionContext } from "~/lib/hosts/executionContext";
 import { CheckIcon, MonitorIcon, PlusIcon } from "~/lib/icons";
+import { readNativeApi } from "~/nativeApi";
+import { useSynbotStore } from "~/synbot/synbotStore";
 
 import { Dialog } from "../kit/Dialog";
 import { CapsuleButton, Dot } from "../kit/controls";
@@ -34,11 +36,11 @@ import {
   applyBotTemplate,
   availableBotTemplates,
   blankBotEditorForm,
+  botCreateInput,
   findBotTemplate,
   missingCrewTemplates,
   type BotEditorForm,
 } from "./botEditor.logic";
-import { submitBotCreate, type FailedBotCreate } from "./botCreate";
 import { useBotEditor, type BotEditorTarget } from "./botEditorStore";
 import { AutonomyField, BotFieldRows, EngineField, ProjectsField } from "./BotFields";
 import { BotTemplateChip } from "./BotTemplateChip";
@@ -54,13 +56,6 @@ const NEW_BOT_PATH = "/synbot?new=bot";
 
 type CreateTarget = Extract<BotEditorTarget, { readonly mode: "create" }>;
 
-/** More than one computer to make a bot on: New bot asks which one first. */
-export function choosesComputer(computerCount: number): boolean {
-  return (
-    readExecutionContext()?.controller.capabilities.remoteConnections === true && computerCount > 1
-  );
-}
-
 export function NewBotDialog({
   target,
   bots,
@@ -75,7 +70,10 @@ export function NewBotDialog({
   const defaultEngine = useBotDefaultEngine();
   const projects = useBotProjects();
   const { computers, localId, currentId, openOn } = useWorkspaceComputers();
-  const steps = newBotSteps(choosesComputer(computers.length));
+  const steps = newBotSteps(
+    readExecutionContext()?.controller.capabilities.remoteConnections === true &&
+      computers.length > 1,
+  );
 
   const [chosenStep, setStep] = useState<NewBotStep>(() => target.startAt ?? "computer");
   // A computer that goes away (or the only one) leaves the steps without the Computer step.
@@ -99,7 +97,7 @@ export function NewBotDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The last failed create: a retry of the same payload reuses its request id.
-  const failedAttemptRef = useRef<FailedBotCreate | null>(null);
+  const failedAttemptRef = useRef<{ requestId: string; fingerprint: string } | null>(null);
   useEffect(() => {
     useBotEditor.getState().setBusy(saving);
     return () => useBotEditor.getState().setBusy(false);
@@ -115,21 +113,30 @@ export function NewBotDialog({
 
   const create = async () => {
     if (saving || issue) return;
-    setSaving(true);
-    setError(null);
-    const result = await submitBotCreate({
-      form: effective,
-      failed: failedAttemptRef.current,
-      unavailableMessage: t("synbotEditor:unavailable"),
-    });
-    failedAttemptRef.current = result.ok ? null : result.failed;
-    setSaving(false);
-    if (!result.ok) {
-      setError(result.error);
+    const api = readNativeApi();
+    if (!api) {
+      setError(t("synbotEditor:unavailable"));
       return;
     }
-    onClose();
-    openBot(result.bot);
+    const fingerprint = JSON.stringify(effective);
+    const requestId = resolveSaveAttemptRequestId({
+      failed: failedAttemptRef.current,
+      fingerprint,
+    });
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await api.bots.create(botCreateInput(effective, requestId));
+      useSynbotStore.getState().applyEvent({ type: "bot-upserted", bot: created });
+      failedAttemptRef.current = null;
+      setSaving(false);
+      onClose();
+      openBot(created);
+    } catch (cause) {
+      failedAttemptRef.current = { requestId, fingerprint };
+      setError(describeErrorMessage(cause, String(cause)));
+      setSaving(false);
+    }
   };
 
   const next = () => {

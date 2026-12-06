@@ -5236,8 +5236,7 @@ export default function ChatView({
     )
   ) : (
     <ComposerModelPicker
-      // A bot chat's header (composerStatusTarget) never names the account: its dot is enough.
-      collapseAccountName={composerStatusInBar || !composerFooterControlsPlan.showAccountName}
+      collapseAccountName={!composerFooterControlsPlan.showAccountName}
       hideContextWindowLabel={!composerFooterControlsPlan.showContextWindowLabel}
       contextWindowLabel={composerContextWindowLabel}
       showEffortBars={settings.composerEffortBars && composerFooterControlsPlan.showEffortBars}
@@ -6133,12 +6132,10 @@ export default function ChatView({
       data-chat-composer-status-row=""
       className="flex min-w-0 items-center gap-1 overflow-hidden"
     >
-      {/* Only the mode's icon fits beside the name; its menu and tooltip still name it. */}
-      <RuntimeUsageControls {...runtimeUsageControlsProps} className="shrink-0" hideLabel />
-      <div className="flex shrink-0 items-center gap-2">
-        {composerPickerControls}
-        {composerContextMeter}
-      </div>
+      {/* A bot chat's header holds only the model and the access mode, as in a chat app; the
+          context meter stays out of it. */}
+      <div className="flex shrink-0 items-center gap-2">{composerPickerControls}</div>
+      <RuntimeUsageControls {...runtimeUsageControlsProps} className="shrink-0" />
     </div>
   ) : null;
   const showEmptyLandingBranchToolbar =
@@ -6508,8 +6505,9 @@ export default function ChatView({
         onSubmit={onSend}
         className="relative z-10 w-full overflow-visible"
         data-chat-composer-form="true"
-        // The input sits in a grey tray; the stacked rail above it takes the tray's tone.
-        data-composer-tray-host=""
+        // The input sits in a grey tray; the stacked rail above it takes the tray's tone. A bot
+        // chat, whose controls sit in its header, draws the bare composer without the tray.
+        data-composer-tray-host={composerStatusInBar ? undefined : ""}
         data-chat-pane-scope={paneScopeId}
       >
         <ComposerColumnFrame>
@@ -6732,8 +6730,9 @@ export default function ChatView({
               isThreadDragOverComposer && "ring-1 ring-info/65",
             )}
             aria-disabled={isSidechatExpired}
-            // Soft grey tray behind the composer (new chat and started threads alike).
-            data-composer-tray=""
+            // Soft grey tray behind the composer (new chat and started threads alike); none in
+            // a bot chat, where the row it framed moved to the header.
+            data-composer-tray={composerStatusInBar ? undefined : ""}
             data-composer-layout={composerSingleRow ? "row" : undefined}
             {...threadMentionDropzoneProps}
           >

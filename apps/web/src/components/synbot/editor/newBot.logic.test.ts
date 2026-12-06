@@ -4,11 +4,9 @@ import { describe, expect, it } from "vitest";
 import { blankBotEditorForm } from "./botEditor.logic";
 import {
   chooseAllProjects,
-  foldedOutfits,
   newBotEngineProvider,
   newBotStepIssue,
   newBotSteps,
-  newBotSummary,
   projectsSummary,
   toggleBotProject,
 } from "./newBot.logic";
@@ -123,42 +121,5 @@ describe("projects", () => {
 
   it("goes back to every project", () => {
     expect(chooseAllProjects()).toEqual({ scopeMode: "all", projectIds: [] });
-  });
-});
-
-describe("foldedOutfits", () => {
-  const all = ["a", "b", "c", "d", "e", "f", "g", "h", "i"] as const;
-
-  it("shows the first faces and counts the rest", () => {
-    expect(foldedOutfits(all, "b", 6, false)).toEqual({
-      shown: ["a", "b", "c", "d", "e", "f"],
-      hidden: 3,
-    });
-  });
-
-  it("keeps a chosen outfit from the folded part in the last place", () => {
-    expect(foldedOutfits(all, "h", 6, false)).toEqual({
-      shown: ["a", "b", "c", "d", "e", "h"],
-      hidden: 3,
-    });
-  });
-
-  it("shows every outfit unfolded or when they all fit", () => {
-    expect(foldedOutfits(all, "h", 6, true)).toEqual({ shown: all, hidden: 0 });
-    expect(foldedOutfits(all, "a", 9, false)).toEqual({ shown: all, hidden: 0 });
-  });
-});
-
-describe("newBotSummary", () => {
-  it("joins the model, its effort and what the bot does with new work", () => {
-    expect(newBotSummary({ model: "GPT-6 Luna", effort: "medium", autonomy: "Asks first" })).toBe(
-      "GPT-6 Luna · Medium · Asks first",
-    );
-  });
-
-  it("leaves the effort out when the engine has none", () => {
-    expect(newBotSummary({ model: "Grok 4", effort: null, autonomy: "Starts on its own" })).toBe(
-      "Grok 4 · Starts on its own",
-    );
   });
 });

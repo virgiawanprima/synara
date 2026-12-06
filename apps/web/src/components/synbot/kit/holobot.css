@@ -133,6 +133,12 @@
   --hb-disabled-opacity: 0.35;
   --hb-hover-opacity: 0.88;
 
+  /* Motion: one UI ease-out; a hover arrives in 150ms and leaves in 120ms, a press in 90ms. */
+  --hb-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --hb-in: 150ms;
+  --hb-out: 120ms;
+  --hb-press: 90ms;
+
   /* Overlays */
   --hb-scrim: rgb(0 0 0 / 0.2);
   --hb-shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.16), 0 0 0 0.5px rgb(0 0 0 / 0.08);
@@ -955,4 +961,63 @@
   padding: var(--hb-gap) var(--hb-gutter-lg)
     calc(var(--hb-gutter-lg) + env(safe-area-inset-bottom, 0px));
   background: var(--hb-raised);
+}
+
+/* The hover and press layer: every control and row answers. Colors ease in and out; a button
+   steps up 1px under a fine pointer and sinks on press (scale .985); rows only change tone.
+   Under reduced motion nothing moves: a press shows as a deeper tone. */
+.hb-btn,
+.hb-icon-btn,
+.hb .conversation,
+.hb .tile,
+.hb .thread-pill,
+.hb button.choice__row,
+.hb .card-fold,
+.hb .task-bar__pr,
+.hb .timeline__name,
+.hb .bubble__more,
+.hb .new-bot__computer,
+.hb .new-bot__add {
+  transition-property: background-color, color, opacity, box-shadow, transform;
+  transition-duration: var(--hb-out);
+  transition-timing-function: var(--hb-ease);
+}
+.hb-btn:hover,
+.hb-icon-btn:hover,
+.hb .conversation:hover,
+.hb .tile:hover,
+.hb .thread-pill:hover,
+.hb button.choice__row:hover,
+.hb .card-fold:hover,
+.hb .task-bar__pr:hover,
+.hb .timeline__name:hover,
+.hb .bubble__more:hover,
+.hb .new-bot__computer:hover,
+.hb .new-bot__add:hover {
+  transition-duration: var(--hb-in);
+}
+.hb-btn:focus-visible,
+.hb-icon-btn:focus-visible {
+  transition: none;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hb-btn:hover:not(:disabled),
+  .hb-icon-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hb-btn:active:not(:disabled),
+  .hb-icon-btn:active:not(:disabled),
+  .hb .thread-pill:active,
+  .hb button.choice__row:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+    transition-duration: var(--hb-press);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-btn:active:not(:disabled),
+  .hb-icon-btn:active:not(:disabled) {
+    opacity: 0.78;
+  }
 }

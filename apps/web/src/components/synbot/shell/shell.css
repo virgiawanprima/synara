@@ -3,10 +3,9 @@
             sidebar.css): the thread and the task pane side by side; the task pane over the
             thread behind a scrim when the window is too narrow for both, over the whole page
             when narrower than a phone; the Alto gate. In Synara's sidebar panel, HoloBot's
-            sidebar: the pinned tiles, "My bots" rows and the foot (a bot's state is on its
-            face, botFace.css). Rows hover, select and take focus with Synara's own sidebar
-            colors (sidebarRowStyles.ts) and its density; the rest are kit tokens
-            (kit/holobot.css). */
+            sidebar: the pinned tiles, "My bots" rows and the foot. Rows hover, select and take
+            focus with Synara's own sidebar colors (sidebarRowStyles.ts) and its density; the
+            rest are kit tokens (kit/holobot.css). */
 
 .hb.synbot-shell {
   position: relative;
@@ -116,8 +115,6 @@
   --synbot-row-hover: var(--sidebar-accent);
   --synbot-row-selected: var(--sidebar-selected);
   --synbot-row-focus: var(--color-border-focus, var(--ring));
-  /* A face's ring gap and badge border: the sidebar's surface. */
-  --hb-face-gap: var(--sidebar, var(--hb-bg));
 }
 
 /* A row's or tile's "…": shown while the pointer is over it or it holds the focus, always on a
@@ -294,10 +291,12 @@
   right: 0.5rem;
   translate: 0 -50%;
 }
-/* The "…" takes the time's place while it shows; on touch it always shows, so the text leaves
-   it room. */
+/* The "…" takes the time's and the dot's place while it shows; on touch it always shows, so
+   the text leaves it room. */
 .hb .conversation:hover .conversation__time,
-.hb .conversation:focus-within .conversation__time {
+.hb .conversation:hover .conversation__status .hb-dot,
+.hb .conversation:focus-within .conversation__time,
+.hb .conversation:focus-within .conversation__status .hb-dot {
   visibility: hidden;
 }
 @media (pointer: coarse) {
@@ -305,7 +304,9 @@
     padding-right: calc(0.5rem + 28px);
   }
   .hb .conversation:hover .conversation__time,
-  .hb .conversation:focus-within .conversation__time {
+  .hb .conversation:hover .conversation__status .hb-dot,
+  .hb .conversation:focus-within .conversation__time,
+  .hb .conversation:focus-within .conversation__status .hb-dot {
     visibility: visible;
   }
 }
@@ -347,8 +348,8 @@
   font-size: var(--hb-text-sm);
   color: var(--hb-muted);
 }
-/* Waiting for you: amber text dark enough to read on the sidebar (the face's ring keeps the
-   bright amber). */
+/* Waiting for you: amber text dark enough to read on the sidebar (the dot keeps the bright
+   amber). */
 .hb .conversation__status--attention {
   color: var(--hb-tone-attention-text);
 }

@@ -1,11 +1,10 @@
 // FILE: newBot.logic.ts
 // Purpose: Pure rules of the New bot steps: which steps show (Computer only when there is more
 //          than one computer), what keeps a step's Continue or Create disabled, the projects
-//          row's value, and how picking a project changes where the bot starts. For the card in
-//          SynBot's chat: the folded outfit row and the caption's summary.
+//          row's value, and how picking a project changes where the bot starts.
 // Layer: Web domain logic (no React, no I/O)
 // Exports: NewBotStep, newBotSteps, newBotStepIssue, projectsSummary, toggleBotProject,
-//          chooseAllProjects, newBotEngineProvider, foldedOutfits, newBotSummary
+//          chooseAllProjects, newBotEngineProvider
 
 import type { ProjectId, ProviderKind } from "@synara/contracts";
 
@@ -93,34 +92,4 @@ export function toggleBotProject(
 /** "All projects" clears the chosen ones: picking a project afterwards starts in that one. */
 export function chooseAllProjects(): Pick<BotEditorForm, "scopeMode" | "projectIds"> {
   return { scopeMode: "all", projectIds: [] };
-}
-
-/**
- * The outfits a folded row shows: the first `count`, with the chosen one always among them (in
- * the last place when it would be hidden), and how many stay behind "+N". Unfolded, or when
- * every outfit fits, all of them.
- */
-export function foldedOutfits<Shape extends string>(
-  all: readonly Shape[],
-  chosen: Shape,
-  count: number,
-  unfolded: boolean,
-): { readonly shown: readonly Shape[]; readonly hidden: number } {
-  if (unfolded || all.length <= count) return { shown: all, hidden: 0 };
-  const first = all.slice(0, Math.max(1, count));
-  const shown =
-    first.includes(chosen) || !all.includes(chosen) ? first : [...first.slice(0, -1), chosen];
-  return { shown, hidden: all.length - shown.length };
-}
-
-/** The card's quiet summary: the model, its effort when it has one, what it does with work. */
-export function newBotSummary(parts: {
-  readonly model: string;
-  readonly effort: string | null;
-  readonly autonomy: string;
-}): string {
-  const effort = parts.effort
-    ? parts.effort.charAt(0).toLocaleUpperCase() + parts.effort.slice(1)
-    : null;
-  return [parts.model, effort, parts.autonomy].filter(Boolean).join(" · ");
 }

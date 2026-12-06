@@ -1,13 +1,11 @@
 // FILE: stateWords.ts
 // Purpose: One state vocabulary for every card in a bot's thread (the task, the hand-off, the
-//          result): Working, Waiting for you, Done, Failed, Stopped (plus Queued and Starting
+//          report): Working, Waiting for you, Finished or Done, Failed, Stopped (plus Queued and Starting
 //          for a task, and Waiting for your Start for a hand-off; the words are the synbot
-//          catalog's delegation_* and task_* keys), each with its tone; a result card's head
-//          ("Frontend finished", "… failed", "… was stopped"); and a queued task's reason in the
-//          user's words (the server's known reasons, else "Queued").
+//          catalog's delegation_* and task_* keys), each with its chip tone; and a queued task's
+//          reason in the user's words (the server's known reasons, else "Queued").
 // Layer: SynBot thread UI (pure)
-// Exports: delegationStateKey, delegationTone, resultHeadKey, taskStateKey, taskTone,
-//          queueReasonKey
+// Exports: delegationStateKey, delegationTone, taskStateKey, taskTone, queueReasonKey
 
 import type { BotDelegationState, HubWorkState } from "@synara/contracts";
 
@@ -28,8 +26,7 @@ export function delegationStateKey(state: BotDelegationState): string {
   return DELEGATION_KEY[state];
 }
 
-/** A delegation's tone: amber while it waits for the user, blue while it works, then green
- * when done, red when it failed, quiet when stopped. */
+/** A delegation's tone: amber while it waits for the user, then working, done, failed. */
 export function delegationTone(state: BotDelegationState): Tone {
   switch (state) {
     case "awaiting-start":
@@ -38,28 +35,11 @@ export function delegationTone(state: BotDelegationState): Tone {
     case "sent":
     case "working":
       return "active";
-    case "completed":
-      return "good";
     case "failed":
       return "bad";
+    case "completed":
     case "cancelled":
       return "muted";
-  }
-}
-
-/** A result card's head for how its hand-off ended (`{{name}}` the bot that did it); null
- * while it has not ended (the head is then the bot's name alone). A failed hand-off never
- * reads as finished. */
-export function resultHeadKey(state: BotDelegationState): string | null {
-  switch (state) {
-    case "completed":
-      return "synbot:result_finished";
-    case "failed":
-      return "synbot:result_failed";
-    case "cancelled":
-      return "synbot:result_stopped";
-    default:
-      return null;
   }
 }
 

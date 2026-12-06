@@ -74,20 +74,15 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
   });
   const five = delegateResults(synbot.log()).slice(1, 6);
   expect(five.map((e) => e.failed)).toEqual([false, false, false, false, true]);
-  // One plan card for the request, a line per bot: count the lines by their target's name.
+  // A finished baton folds and hides its brief, so count the batons by their target's name.
   await expect(
     browser
-      .locator("article.baton .plan-row")
+      .locator("article.baton")
       .filter({ hasText: new RegExp(`(Alpha|Beta|Gamma|Delta) ${stamp}`) }),
   ).toHaveCount(4, { timeout: 30_000 });
   const fiveReport = browser.locator("article.report").filter({ hasText: delta!.name }).last();
   await expect(fiveReport).toBeVisible({ timeout: 90_000 });
-  // One result card per hand-off of the request.
-  await expect(
-    browser
-      .locator("article.report .result-card")
-      .filter({ hasText: new RegExp(`(Alpha|Beta|Gamma|Delta) ${stamp}`) }),
-  ).toHaveCount(4, { timeout: 30_000 });
+  await expect(fiveReport).toContainText("4 hand-offs");
   await app.screenshot("five-report");
 
   // 3. Alpha → Beta → Alpha is a cycle.
