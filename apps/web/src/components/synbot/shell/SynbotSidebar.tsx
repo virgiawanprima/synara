@@ -6,7 +6,8 @@
 //          and a status line (its last word, "Waiting for you", or its work). A bot's actions
 //          (Open, Edit, Pin or Unpin, Stop while it works, Remove) open in Synara's context menu
 //          (native on desktop) from a right-click, the keyboard's menu key or the row's "…"
-//          button. The foot has New bot, and Stop all while there is something to stop. While
+//          button. New bot is the + beside the title; the foot shows Stop all only while there is
+//          something to stop. While
 //          the bots load it shows placeholder rows; a failed load offers Retry.
 // Layer: SynBot UI (rendered by Sidebar while the SynBot route is active)
 // Exports: SynbotSidebar
@@ -27,7 +28,7 @@ import { useAppSettings } from "~/appSettings";
 import { useNowMs } from "~/hooks/useNowMs";
 import { getFormatLocale, useTranslation } from "~/i18n";
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
-import { EllipsisIcon } from "~/lib/icons";
+import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
 import { latestBotPreview, listTime } from "~/synbot/botPreview.logic";
@@ -40,6 +41,7 @@ import {
 } from "~/synbot/synbotState.logic";
 import { ensureSynbotMain, restartSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
 
+import { WorkspaceSurfaceComputerPicker } from "../../hosts/ComputerPicker";
 import { SidebarIconButton } from "../../SidebarIconButton";
 import { SidebarPanelTitle } from "../../SidebarPanelTitle";
 import { Badge } from "../../ui/badge";
@@ -437,19 +439,14 @@ export function SynbotSidebar() {
             )}
           </nav>
         </div>
-        <footer className="sidebar__foot">
-          <CapsuleButton kind="normal" compact onClick={() => openCreate()}>
-            <Icon name="plus" size="sm" />
-            {t("synbot:newBot")}
-          </CapsuleButton>
-          <span className="sidebar__foot-spacer" />
-          {stoppable ? (
+        {stoppable ? (
+          <footer className="sidebar__foot">
             <CapsuleButton kind="ghost" compact onClick={askToStopAllBots}>
               <Icon name="stop" size="sm" />
               {t("synbot:stopAll")}
             </CapsuleButton>
-          ) : null}
-        </footer>
+          </footer>
+        ) : null}
       </>
     );
   }
@@ -460,7 +457,21 @@ export function SynbotSidebar() {
         <Badge variant="secondary" size="sm">
           {t("synbot:betaBadge")}
         </Badge>
+        {status === "ready" ? (
+          <SidebarIconButton
+            icon={AddPlusIcon}
+            label={t("synbot:newBot")}
+            tooltip={t("synbot:newBot")}
+            tooltipSide="bottom"
+            onClick={() => openCreate()}
+          />
+        ) : null}
       </SidebarPanelTitle>
+      {/* Bots live on the computer they were made on: which one this page shows, and the switch
+          to another's SynBot (only once another computer is connected). */}
+      <div className="sidebar__computer">
+        <WorkspaceSurfaceComputerPicker path="/synbot" />
+      </div>
       {body}
     </div>
   );

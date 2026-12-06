@@ -1,7 +1,7 @@
 import { expect, test } from "./synbot.ts";
 
-// Stop all shows only while something runs; with idle bots the foot holds New bot alone.
-test("With many bots the sidebar footer (New bot) stays reachable", async ({
+// New bot is the + beside the sidebar's title, so a long list never pushes it away.
+test("With many bots the sidebar's New bot (+) stays reachable", async ({
   synbot,
   browser,
   screen,
@@ -17,7 +17,7 @@ test("With many bots the sidebar footer (New bot) stays reachable", async ({
   await app.screenshot("many-bots");
   const footer = await browser.evaluate(() => {
     const button = [...document.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "New bot",
+      (b) => b.getAttribute("aria-label") === "New bot",
     );
     const rect = button?.getBoundingClientRect();
     let scroller: Element | null = button?.parentElement ?? null;

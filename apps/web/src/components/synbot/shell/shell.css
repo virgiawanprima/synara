@@ -243,6 +243,15 @@
   overflow-y: auto;
   padding-bottom: var(--hb-gap);
 }
+/* The computer this page shows, under the title (empty with no other computer connected). */
+.hb .sidebar__computer {
+  display: flex;
+  min-width: 0;
+  padding: 0 var(--hb-gap-sm) var(--hb-gap-xs);
+}
+.hb .sidebar__computer:empty {
+  display: none;
+}
 .hb .sidebar__section {
   margin: 0;
   padding: var(--hb-gap) calc(var(--hb-gap-sm) + var(--hb-gap-sm)) var(--hb-gap-sm);
