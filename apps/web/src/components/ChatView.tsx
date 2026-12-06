@@ -979,6 +979,19 @@ export default function ChatView({
   const [threadFindFocusNonce, setThreadFindFocusNonce] = useState(0);
   const [threadFindHighlightStore] = useState(() => createThreadFindHighlightStore());
   const handleThreadFindJump = (match: ThreadFindMatch) => {
+    // A surface drawing its own rows (a bot chat) marks each with data-message: bring the
+    // matching one into view and flash it.
+    if (renderTranscript) {
+      const row = document.querySelector<HTMLElement>(
+        `[data-message="${CSS.escape(match.messageId)}"]`,
+      );
+      if (!row) return;
+      row.scrollIntoView({ block: "center", behavior: "smooth" });
+      row.classList.remove("row--flash");
+      void row.offsetWidth;
+      row.classList.add("row--flash");
+      return;
+    }
     timelineControllerRef.current?.scrollToMessage(match.messageId, {
       ...(match.segmentIndex === undefined ? {} : { segmentIndex: match.segmentIndex }),
       fineScrollFind: true,

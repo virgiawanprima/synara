@@ -353,6 +353,9 @@ import { RenameThreadDialog } from "./RenameThreadDialog";
 import { SNOOZE_PRESETS } from "../lib/threadSnooze";
 import { useBotProjectIds, withoutBotHubs } from "../synbot/botHubs";
 import { startSynbotLiveSync, useSynbotStore } from "../synbot/synbotStore";
+import { useBotEditor } from "./synbot/editor/botEditorStore";
+import { useOpenBot } from "./synbot/synbotNav";
+import { orderedBots } from "../synbot/synbotState.logic";
 import { SynbotSidebar } from "./synbot/shell/SynbotSidebar";
 import { synbotNeedsYouCount } from "../synbot/synbotState.logic";
 import { GROUPS_ON, INBOX_ON, SYNBOT_ON, isBetaFeatureOn } from "../betaFeatures";
@@ -1616,6 +1619,10 @@ export default function Sidebar() {
   const isOnSynbot = workspaceSurfacePath.startsWith("/synbot");
   // SynBot's rail badge: bots waiting on the user.
   const synbotNeedsYou = useSynbotStore((store) => synbotNeedsYouCount(store.data));
+  // Cmd-K finds bots by name and starts a new one.
+  const synbotBots = useSynbotStore((store) => store.data.bots);
+  const openBot = useOpenBot();
+  const openBotCreate = useBotEditor((store) => store.openCreate);
   useEffect(() => {
     // The rail badge follows bots across the app, not only on the SynBot page.
     if (SYNBOT_ON) startSynbotLiveSync();
@@ -7485,6 +7492,13 @@ export default function Sidebar() {
         if (isModelPickerShortcutScopeActive()) return;
         event.preventDefault();
         event.stopPropagation();
+        // On SynBot the digits pick bots in the sidebar's order: SynBot, pinned, then the rest.
+        if (isOnSynbot) {
+          const { main, pinned, others } = orderedBots(synbotBots);
+          const target = [...(main ? [main] : []), ...pinned, ...others][jumpIndex];
+          if (target) openBot(target);
+          return;
+        }
         const threadJumpTargetId = threadJumpThreadIds[jumpIndex];
         if (threadJumpTargetId) {
           activateWorkspaceThread(threadJumpTargetId);
@@ -7573,6 +7587,9 @@ export default function Sidebar() {
     visibleWorkspaceThreadKeys,
     activeWorkspaceThreadKey,
     activateWorkspaceThread,
+    isOnSynbot,
+    synbotBots,
+    openBot,
   ]);
 
   useEffect(() => {
@@ -8203,6 +8220,31 @@ export default function Sidebar() {
         icon: item.glyphs.idle,
       };
     });
+  if (isRailItemAvailable("synbot", railAvailability)) {
+    const synbotItem = railItemFor("synbot");
+    for (const bot of synbotBots) {
+      searchPaletteNavigationActions.push({
+        id: `bot-${bot.id}`,
+        label: bot.name,
+        description: bot.role || t("synbot:botSearchHint"),
+        keywords: [bot.name, bot.role, "bot", "synbot"],
+        icon: synbotItem.glyphs.idle,
+        run: () => openBot(bot),
+        requiresQuery: true,
+      });
+    }
+    searchPaletteNavigationActions.push({
+      id: "new-bot",
+      label: t("synbot:newBot"),
+      description: t("synbot:newBotSearchHint"),
+      keywords: ["bot", "synbot", "create", "new"],
+      icon: AddPlusIcon,
+      run: () => {
+        synbotItem.onSelect();
+        openBotCreate();
+      },
+    });
+  }
   if (projects.length > 0) {
     searchPaletteNavigationActions.push({
       id: "new-automation",
