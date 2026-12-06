@@ -79,6 +79,7 @@ import {
   workspaceRoute,
   type WorkspaceFrameElement,
   type WorkspaceConnectionRecovery,
+  type WorkspaceBotNotice,
   type WorkspaceNavigation,
   type WorkspaceSidebarActions,
 } from "../../lib/hosts/workspaceFrame";
@@ -103,7 +104,13 @@ import { t } from "~/i18n";
 import { SYNBOT_ON } from "~/betaFeatures";
 import { useBotEditor } from "~/components/synbot/editor/botEditorStore";
 import { useFrameBotSummaries } from "~/synbot/botSummaries";
-import { askToRemoveBot, setBotPinned, setBotUnread, stopBots } from "~/synbot/synbotActions";
+import {
+  type SynbotNotify,
+  askToRemoveBot,
+  setBotPinned,
+  setBotUnread,
+  stopBots,
+} from "~/synbot/synbotActions";
 import { useSynbotStore } from "~/synbot/synbotStore";
 
 /**
@@ -132,6 +139,16 @@ async function persistProjectPin(
   } finally {
     pending.delete(projectId);
   }
+}
+
+/** Runs a bot action here and hands its toasts back to the window that asked: this frame may
+ * be hidden behind another page. */
+async function collectBotNotices(
+  run: (notify: SynbotNotify) => Promise<void>,
+): Promise<WorkspaceBotNotice[]> {
+  const notices: WorkspaceBotNotice[] = [];
+  await run((notice) => notices.push(notice));
+  return notices;
 }
 
 function hasUnsentProjectDraft(projectId: ProjectId): boolean {
@@ -669,9 +686,16 @@ export function WorkspaceFrameNavigation() {
       ...(SYNBOT_ON
         ? {
             bots: {
-              setPinned: (botId, pinned) => setBotPinned(botOnThisComputer(botId), pinned),
-              setUnread: (botId, unread) => setBotUnread(botOnThisComputer(botId), unread),
-              stop: (botId) => stopBots(botOnThisComputer(botId)),
+              setPinned: (botId, pinned) =>
+                collectBotNotices((notify) =>
+                  setBotPinned(botOnThisComputer(botId), pinned, notify),
+                ),
+              setUnread: (botId, unread) =>
+                collectBotNotices((notify) =>
+                  setBotUnread(botOnThisComputer(botId), unread, notify),
+                ),
+              stop: (botId) =>
+                collectBotNotices((notify) => stopBots(botOnThisComputer(botId), notify)),
               edit: (botId) => useBotEditor.getState().openEdit(botOnThisComputer(botId).id),
               remove: (botId) => askToRemoveBot(botOnThisComputer(botId)),
             },

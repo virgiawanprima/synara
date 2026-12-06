@@ -115,12 +115,21 @@ export interface WorkspaceSidebarActions {
   removeEmptyProject?(projectId: ProjectId): Promise<void>;
 }
 
+/** A toast a bot action on another computer asks the controlling window to show. */
+export interface WorkspaceBotNotice {
+  readonly type: "success" | "error";
+  readonly title: string;
+  readonly description?: string;
+}
+
 /** A bot's menu actions, run by the computer the bot is on. Edit and Remove show their sheet
  * and confirmation on that computer's SynBot page: open it there first. */
 export interface WorkspaceBotActions {
-  setPinned(botId: string, pinned: boolean): Promise<void>;
-  setUnread(botId: string, unread: boolean): Promise<void>;
-  stop(botId: string): Promise<void>;
+  /** Each resolves with what to tell the user (shown by the asking window, not this hidden
+   * frame); a computer that is gone or a bot that is no longer there rejects. */
+  setPinned(botId: string, pinned: boolean): Promise<readonly WorkspaceBotNotice[]>;
+  setUnread(botId: string, unread: boolean): Promise<readonly WorkspaceBotNotice[]>;
+  stop(botId: string): Promise<readonly WorkspaceBotNotice[]>;
   edit(botId: string): void;
   remove(botId: string): void;
 }

@@ -24,14 +24,31 @@ import { useSynbotStore } from "./synbotStore";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export async function setBotPinned(bot: Bot, pinned: boolean): Promise<void> {
+/** What a bot action reports to the user: a toast here, or carried back to the window that
+ * asked (a connected computer runs its bots' actions for the controlling window's sidebar). */
+export interface SynbotNotice {
+  readonly type: "success" | "error";
+  readonly title: string;
+  readonly description?: string;
+}
+export type SynbotNotify = (notice: SynbotNotice) => void;
+
+const toastNotice: SynbotNotify = (notice) => {
+  toastManager.add(notice);
+};
+
+export async function setBotPinned(
+  bot: Bot,
+  pinned: boolean,
+  notify: SynbotNotify = toastNotice,
+): Promise<void> {
   const api = readNativeApi();
   if (!api) return;
   try {
     const next = await api.bots.update({ id: bot.id, expectedRevision: bot.revision, pinned });
     useSynbotStore.getState().applyEvent({ type: "bot-upserted", bot: next });
   } catch (error) {
-    toastManager.add({
+    notify({
       type: "error",
       title: t("synbot:pinFailed"),
       description: messageOf(error),
@@ -40,7 +57,10 @@ export async function setBotPinned(bot: Bot, pinned: boolean): Promise<void> {
 }
 
 /** Stops `bot` (its turn, its tasks and the work handed to it), or every bot without one. */
-export async function stopBots(bot?: Pick<Bot, "id" | "name">): Promise<void> {
+export async function stopBots(
+  bot?: Pick<Bot, "id" | "name">,
+  notify: SynbotNotify = toastNotice,
+): Promise<void> {
   const api = readNativeApi();
   if (!api) return;
   try {
@@ -49,7 +69,7 @@ export async function stopBots(bot?: Pick<Bot, "id" | "name">): Promise<void> {
       result.interruptedThreadIds.length +
       result.cancelledTaskIds.length +
       result.cancelledDelegationIds.length;
-    toastManager.add({
+    notify({
       type: "success",
       title: bot
         ? t("synbot:stopBotDone", { name: bot.name })
@@ -58,7 +78,7 @@ export async function stopBots(bot?: Pick<Bot, "id" | "name">): Promise<void> {
           : t("synbot:stopAllDone", { count }),
     });
   } catch (error) {
-    toastManager.add({
+    notify({
       type: "error",
       title: bot ? t("synbot:stopFailed") : t("synbot:stopAllFailed"),
       description: messageOf(error),
@@ -86,7 +106,11 @@ function cancelMarkBotRead(botId: ProjectId): void {
 }
 
 /** Marks `bot` read (or unread) from its menu; a failure is reported in a toast. */
-export async function setBotUnread(bot: Pick<Bot, "id">, unread: boolean): Promise<void> {
+export async function setBotUnread(
+  bot: Pick<Bot, "id">,
+  unread: boolean,
+  notify: SynbotNotify = toastNotice,
+): Promise<void> {
   const api = readNativeApi();
   if (!api || !useSynbotStore.getState().data.messageState) return;
   // A quiet mark-read still waiting would undo "Mark as unread".
@@ -95,7 +119,7 @@ export async function setBotUnread(bot: Pick<Bot, "id">, unread: boolean): Promi
     const next = await api.bots.markRead({ botId: bot.id, unread });
     useSynbotStore.getState().applyEvent({ type: "bot-upserted", bot: next });
   } catch (error) {
-    toastManager.add({
+    notify({
       type: "error",
       title: t("synbot:markReadFailed"),
       description: messageOf(error),

@@ -39,6 +39,7 @@ import { useTranslation } from "~/i18n";
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
 import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
 import { openWorkspacePath } from "~/lib/hosts/workspaceCommands";
+import type { WorkspaceBotNotice } from "~/lib/hosts/workspaceFrame";
 import {
   readAvailableWorkspaceNavigation,
   useWorkspaceSessions,
@@ -219,6 +220,10 @@ function useBotMenu() {
   );
 }
 
+function showNotices(notices: readonly WorkspaceBotNotice[]): void {
+  for (const notice of notices) toastManager.add(notice);
+}
+
 /** Another computer's bot's menu: the actions run on that computer; Edit and Remove show
  * there, on its SynBot page. */
 function useRemoteBotMenu() {
@@ -243,9 +248,10 @@ function useRemoteBotMenu() {
             openThere();
             bots.edit(bot.id);
           },
-          setPinned: (pinned) => actions().setPinned(bot.id, pinned),
-          setUnread: (unread) => actions().setUnread(bot.id, unread),
-          stop: () => actions().stop(bot.id),
+          // The other computer's frame may be hidden: its toasts show here.
+          setPinned: (pinned) => actions().setPinned(bot.id, pinned).then(showNotices),
+          setUnread: (unread) => actions().setUnread(bot.id, unread).then(showNotices),
+          stop: () => actions().stop(bot.id).then(showNotices),
           remove: () => {
             const bots = actions();
             openThere();

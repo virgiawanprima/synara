@@ -40,6 +40,7 @@ import {
   reactToMessage,
   removeBotRule,
   setBotUnread,
+  stopBots,
   useSynbotConfirm,
 } from "./synbotActions";
 import { reactionKey } from "./synbotState.logic";
@@ -232,5 +233,23 @@ describe("bot rules", () => {
       command: "bun run test",
     });
     expect(useSynbotStore.getState().data.bots).toEqual([without]);
+  });
+});
+
+describe("notices for another window", () => {
+  it("hands a failure and a success to the given notify instead of a toast here", async () => {
+    withMessageState(true);
+    api.bots.markRead.mockRejectedValue(new Error("no such bot"));
+    const notify = vi.fn();
+    await setBotUnread({ id: doomed.id }, true, notify);
+    api.bots.stopAll.mockResolvedValue({
+      interruptedThreadIds: [],
+      cancelledTaskIds: [],
+      cancelledDelegationIds: [],
+    });
+    await stopBots(doomed, notify);
+    expect(toast.add).not.toHaveBeenCalled();
+    expect(notify.mock.calls.map(([notice]) => notice.type)).toEqual(["error", "success"]);
+    expect(notify.mock.calls[0]![0]).toMatchObject({ description: "no such bot" });
   });
 });
