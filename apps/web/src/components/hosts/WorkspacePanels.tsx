@@ -100,7 +100,11 @@ import { useTerminalStateStore } from "../../terminalStateStore";
 import { useSidebar } from "../ui/sidebar";
 import { modelPickerShortcutRowIndex } from "../chat/ComposerModelPicker.logic";
 import { t } from "~/i18n";
+import { SYNBOT_ON } from "~/betaFeatures";
+import { useBotEditor } from "~/components/synbot/editor/botEditorStore";
 import { useFrameBotSummaries } from "~/synbot/botSummaries";
+import { askToRemoveBot, setBotPinned, setBotUnread, stopBots } from "~/synbot/synbotActions";
+import { useSynbotStore } from "~/synbot/synbotStore";
 
 /**
  * Sends a project pin change while it is marked pending. A failed write restores the
@@ -654,7 +658,25 @@ export function WorkspaceFrameNavigation() {
         throw new Error("This project is no longer available on this computer.");
       return actions();
     };
+    const botOnThisComputer = (botId: string) => {
+      if (!available())
+        throw new Error("This computer is no longer available. Reconnect before making changes.");
+      const bot = useSynbotStore.getState().data.bots.find((entry) => entry.id === botId);
+      if (!bot) throw new Error("This bot is no longer on this computer.");
+      return bot;
+    };
     const navigation: WorkspaceNavigation = {
+      ...(SYNBOT_ON
+        ? {
+            bots: {
+              setPinned: (botId, pinned) => setBotPinned(botOnThisComputer(botId), pinned),
+              setUnread: (botId, unread) => setBotUnread(botOnThisComputer(botId), unread),
+              stop: (botId) => stopBots(botOnThisComputer(botId)),
+              edit: (botId) => useBotEditor.getState().openEdit(botOnThisComputer(botId).id),
+              remove: (botId) => askToRemoveBot(botOnThisComputer(botId)),
+            },
+          }
+        : {}),
       prepareAutomation: (draft) => {
         actions();
         return prepareWorkspaceAutomation(draft);

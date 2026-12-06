@@ -60,6 +60,8 @@ export interface WorkspaceBotSummary extends Pick<
 
 export interface WorkspaceNavigation {
   readonly sidebar?: WorkspaceSidebarActions;
+  /** SynBot's bot actions on this computer (Beta); absent where SynBot is off. */
+  readonly bots?: WorkspaceBotActions;
   prepareAutomation?(draft?: WorkspaceAutomationDraft): string;
   navigate(path: string): void;
   newChat(projectId?: string): Promise<string>;
@@ -111,6 +113,16 @@ export interface WorkspaceSidebarActions {
   renameProject(projectId: ProjectId, name: string): Promise<void> | void;
   setProjectPinned(projectId: ProjectId, isPinned: boolean): Promise<void>;
   removeEmptyProject?(projectId: ProjectId): Promise<void>;
+}
+
+/** A bot's menu actions, run by the computer the bot is on. Edit and Remove show their sheet
+ * and confirmation on that computer's SynBot page: open it there first. */
+export interface WorkspaceBotActions {
+  setPinned(botId: string, pinned: boolean): Promise<void>;
+  setUnread(botId: string, unread: boolean): Promise<void>;
+  stop(botId: string): Promise<void>;
+  edit(botId: string): void;
+  remove(botId: string): void;
 }
 
 /** The controlling sidebar resolves the chord with the focused frame's terminal scope. */

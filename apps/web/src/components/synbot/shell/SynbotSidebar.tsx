@@ -32,16 +32,26 @@ import {
   type RefObject,
 } from "react";
 
+import { describeErrorMessage } from "@synara/shared/errorMessages";
+
+import { toastManager } from "~/components/ui/toast";
 import { useTranslation } from "~/i18n";
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
 import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
 import { openWorkspacePath } from "~/lib/hosts/workspaceCommands";
-import type { WorkspaceBotSummary } from "~/lib/hosts/workspaceFrame";
-import { type WorkspaceSession, useWorkspaceSessions } from "~/lib/hosts/workspaceSessions";
+import {
+  readAvailableWorkspaceNavigation,
+  useWorkspaceSessions,
+} from "~/lib/hosts/workspaceSessions";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
 import { latestBotPreview } from "~/synbot/botPreview.logic";
-import { remoteBotPath, remoteSelection } from "~/synbot/remoteBots.logic";
+import {
+  type SidebarBotEntry,
+  remoteBotPath,
+  remoteSelection,
+  sidebarBotOrder,
+} from "~/synbot/remoteBots.logic";
 import { isBotUnread, latestBotReplyAt } from "~/synbot/botUnread.logic";
 import {
   askToRemoveBot,
@@ -87,20 +97,28 @@ function menuPoint(event: MouseEvent<HTMLElement>, below: boolean): { x: number;
   return below ? { x: rect.left, y: rect.bottom } : { x: rect.left, y: rect.top + rect.height / 2 };
 }
 
-/** A bot's actions in Synara's context menu (native on desktop). */
-function useBotMenu() {
+/** What a bot's menu needs: the bot as listed, whether it reads unread (null where its
+ * computer keeps no read marks), and what each action does on the bot's computer. */
+interface BotMenuTarget {
+  readonly bot: Pick<Bot, "id" | "kind" | "name" | "pinned" | "status">;
+  readonly unread: boolean | null;
+  readonly open: () => void;
+  readonly edit: () => void;
+  readonly setPinned: (pinned: boolean) => Promise<void>;
+  readonly setUnread: (unread: boolean) => Promise<void>;
+  readonly stop: () => Promise<void>;
+  readonly remove: () => void;
+}
+
+/** A bot's actions in Synara's context menu (native on desktop), for a bot on any computer. */
+function useBotMenuFor() {
   const { t } = useTranslation();
-  const openBot = useOpenBot();
-  const openEdit = useBotEditor((store) => store.openEdit);
   return useCallback(
-    (bot: Bot, at: { x: number; y: number }) => {
+    (target: BotMenuTarget, at: { x: number; y: number }) => {
       const api = readNativeApi();
       if (!api) return;
+      const { bot, unread } = target;
       const main = bot.kind === "main";
-      // Read marks only exist on a host that keeps them.
-      const unread = useSynbotStore.getState().data.messageState
-        ? isBotUnread(bot, latestBotReplyAt(useStore.getState(), bot.threadId))
-        : null;
       const items: ContextMenuItem<BotMenuAction>[] = [
         { id: "open", label: t("synbot:open") },
         { id: "edit", label: t("synbotEditor:edit"), icon: THREAD_CONTEXT_MENU_ICONS.rename },
@@ -139,44 +157,117 @@ function useBotMenu() {
       ];
       void (async () => {
         const clicked = await api.contextMenu.show(items, at);
-        switch (clicked) {
-          case "open":
-            openBot(bot);
-            return;
-          case "edit":
-            openEdit(bot.id);
-            return;
-          case "toggle-pin":
-            await setBotPinned(bot, !bot.pinned);
-            return;
-          case "toggle-unread":
-            await setBotUnread(bot, !unread);
-            return;
-          case "stop":
-            await stopBots(bot);
-            return;
-          case "remove":
-            // The confirmation leaves its chat for SynBot's when it was open.
-            askToRemoveBot(bot);
-            return;
-          default:
-            return;
+        try {
+          switch (clicked) {
+            case "open":
+              target.open();
+              return;
+            case "edit":
+              target.edit();
+              return;
+            case "toggle-pin":
+              await target.setPinned(!bot.pinned);
+              return;
+            case "toggle-unread":
+              await target.setUnread(!unread);
+              return;
+            case "stop":
+              await target.stop();
+              return;
+            case "remove":
+              target.remove();
+              return;
+            default:
+              return;
+          }
+        } catch (error) {
+          toastManager.add({ type: "error", title: describeErrorMessage(error, String(error)) });
         }
       })();
     },
-    [openBot, openEdit, t],
+    [t],
+  );
+}
+
+/** This computer's bot's menu. */
+function useBotMenu() {
+  const openBot = useOpenBot();
+  const openEdit = useBotEditor((store) => store.openEdit);
+  const showMenu = useBotMenuFor();
+  return useCallback(
+    (bot: Bot, at: { x: number; y: number }) => {
+      // Read marks only exist on a host that keeps them.
+      const unread = useSynbotStore.getState().data.messageState
+        ? isBotUnread(bot, latestBotReplyAt(useStore.getState(), bot.threadId))
+        : null;
+      showMenu(
+        {
+          bot,
+          unread,
+          open: () => openBot(bot),
+          edit: () => openEdit(bot.id),
+          setPinned: (pinned) => setBotPinned(bot, pinned),
+          setUnread: (next) => setBotUnread(bot, next),
+          stop: () => stopBots(bot),
+          // The confirmation leaves its chat for SynBot's when it was open.
+          remove: () => askToRemoveBot(bot),
+        },
+        at,
+      );
+    },
+    [openBot, openEdit, showMenu],
+  );
+}
+
+/** Another computer's bot's menu: the actions run on that computer; Edit and Remove show
+ * there, on its SynBot page. */
+function useRemoteBotMenu() {
+  const { t } = useTranslation();
+  const showMenu = useBotMenuFor();
+  return useCallback(
+    (entry: RemoteBot, at: { x: number; y: number }) => {
+      const { bot, session } = entry;
+      const actions = () => {
+        const bots = readAvailableWorkspaceNavigation(session)?.bots;
+        if (!bots) throw new Error(t("synbot:remoteUnavailable", { host: entry.host }));
+        return bots;
+      };
+      const openThere = () => openWorkspacePath(session, remoteBotPath(bot));
+      showMenu(
+        {
+          bot,
+          unread: bot.unread,
+          open: openThere,
+          edit: () => {
+            const bots = actions();
+            openThere();
+            bots.edit(bot.id);
+          },
+          setPinned: (pinned) => actions().setPinned(bot.id, pinned),
+          setUnread: (unread) => actions().setUnread(bot.id, unread),
+          stop: () => actions().stop(bot.id),
+          remove: () => {
+            const bots = actions();
+            openThere();
+            bots.remove(bot.id);
+          },
+        },
+        at,
+      );
+    },
+    [showMenu, t],
   );
 }
 
 /** The row's or tile's "…": the same actions as a right-click, for touch and the keyboard. */
-function BotMoreButton({
+function BotMoreButton<T extends Pick<Bot, "name">>({
   bot,
   className,
   onOpen,
 }: {
-  readonly bot: Bot;
+  readonly bot: T;
   readonly className: string;
-  readonly onOpen: (bot: Bot, at: { x: number; y: number }) => void;
+  readonly onOpen: (bot: T, at: { x: number; y: number }) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -486,27 +577,9 @@ function useUnreadBelow(root: RefObject<HTMLDivElement | null>): (() => void) | 
 }
 
 /** A bot on another connected computer, as that computer's frame published it. */
-interface RemoteBot {
-  readonly bot: WorkspaceBotSummary;
-  readonly session: WorkspaceSession;
-  readonly host: string;
-}
+type RemoteBot = Extract<SidebarBotEntry, { readonly where: "remote" }>;
 
-/** Every connected computer's bots, read from what their frames publish. */
-function useRemoteBots(): readonly RemoteBot[] {
-  const sessions = useWorkspaceSessions();
-  return useMemo(
-    () =>
-      sessions.flatMap((session) =>
-        (session.summary?.bots ?? []).map((bot) => ({
-          bot,
-          session,
-          host: session.host.hostName,
-        })),
-      ),
-    [sessions],
-  );
-}
+const isRemote = (entry: SidebarBotEntry): entry is RemoteBot => entry.where === "remote";
 
 function isRemoteSelected(
   entry: RemoteBot,
@@ -520,9 +593,11 @@ function isRemoteSelected(
 function RemoteTile({
   entry,
   selected,
+  onMenu,
 }: {
   readonly entry: RemoteBot;
   readonly selected: boolean;
+  readonly onMenu: (entry: RemoteBot, at: { x: number; y: number }) => void;
 }) {
   return (
     <TileView
@@ -531,6 +606,18 @@ function RemoteTile({
       unread={entry.bot.unread}
       host={entry.host}
       onOpen={() => openWorkspacePath(entry.session, remoteBotPath(entry.bot))}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu(entry, menuPoint(event, false));
+      }}
+      more={
+        <BotMoreButton
+          bot={entry.bot}
+          className="tile__more"
+          onOpen={(_, at) => onMenu(entry, at)}
+        />
+      }
     />
   );
 }
@@ -538,9 +625,11 @@ function RemoteTile({
 function RemoteBotRow({
   entry,
   selected,
+  onMenu,
 }: {
   readonly entry: RemoteBot;
   readonly selected: boolean;
+  readonly onMenu: (entry: RemoteBot, at: { x: number; y: number }) => void;
 }) {
   const { t } = useTranslation();
   const { bot } = entry;
@@ -562,7 +651,19 @@ function RemoteBotRow({
       tone={waiting ? "attention" : busy ? "active" : "muted"}
       unread={bot.unread}
       selected={selected}
+      more={
+        <BotMoreButton
+          bot={bot}
+          className="conversation__more"
+          onOpen={(_, at) => onMenu(entry, at)}
+        />
+      }
       onSelect={() => openWorkspacePath(entry.session, remoteBotPath(bot))}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu(entry, menuPoint(event, false));
+      }}
     />
   );
 }
@@ -582,6 +683,7 @@ export function SynbotSidebar() {
   const data = useSynbotStore((store) => store.data);
   const openCreate = useBotEditor((store) => store.openCreate);
   const showMenu = useBotMenu();
+  const showRemoteMenu = useRemoteBotMenu();
   const { main, pinned, others } = orderedBots(data.bots);
   const location = useLocation({
     select: (current) => ({ pathname: current.pathname, searchStr: current.searchStr }),
@@ -594,9 +696,10 @@ export function SynbotSidebar() {
   const tiles = main ? [main, ...pinned] : pinned;
   // Every connected computer's bots sit with this one's, as the classic sidebar lists every
   // computer's projects: its SynBot and pinned bots as tiles, the rest as rows.
-  const remoteBots = useRemoteBots();
-  const remoteTiles = remoteBots.filter((entry) => entry.bot.kind === "main" || entry.bot.pinned);
-  const remoteRows = remoteBots.filter((entry) => entry.bot.kind !== "main" && !entry.bot.pinned);
+  const sessions = useWorkspaceSessions();
+  const order = useMemo(() => sidebarBotOrder(data.bots, sessions), [data.bots, sessions]);
+  const remoteTiles = order.tiles.filter(isRemote);
+  const remoteRows = order.rows.filter(isRemote);
   const stoppable = synbotHasStoppableWork(data);
 
   let body: ReactNode;
@@ -628,6 +731,7 @@ export function SynbotSidebar() {
                 key={`${entry.session.host.hostId}:${entry.bot.id}`}
                 entry={entry}
                 selected={isRemoteSelected(entry, remote)}
+                onMenu={showRemoteMenu}
               />
             ))}
           </div>
@@ -649,6 +753,7 @@ export function SynbotSidebar() {
                     key={`${entry.session.host.hostId}:${entry.bot.id}`}
                     entry={entry}
                     selected={isRemoteSelected(entry, remote)}
+                    onMenu={showRemoteMenu}
                   />
                 ))}
               </>

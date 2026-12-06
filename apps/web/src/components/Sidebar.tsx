@@ -11,6 +11,7 @@ import { WorkspaceProjectItem, WorkspaceThreadRow } from "./hosts/WorkspaceProje
 import { SidebarProjectRowContent } from "./SidebarProjectRowContent";
 import {
   readAvailableWorkspaceNavigation,
+  readWorkspaceSessions,
   useWorkspaceSessions,
   type WorkspaceSession,
 } from "../lib/hosts/workspaceSessions";
@@ -355,7 +356,7 @@ import { useBotProjectIds, withoutBotHubs } from "../synbot/botHubs";
 import { startSynbotLiveSync, useSynbotStore } from "../synbot/synbotStore";
 import { useBotEditor } from "./synbot/editor/botEditorStore";
 import { useOpenBot } from "./synbot/synbotNav";
-import { orderedBots } from "../synbot/synbotState.logic";
+import { openSidebarBot, sidebarBotOrder } from "../synbot/remoteBots.logic";
 import { SynbotSidebar } from "./synbot/shell/SynbotSidebar";
 import { synbotNeedsYouCount } from "../synbot/synbotState.logic";
 import { GROUPS_ON, INBOX_ON, SYNBOT_ON, isBetaFeatureOn } from "../betaFeatures";
@@ -7494,9 +7495,9 @@ export default function Sidebar() {
         event.stopPropagation();
         // On SynBot the digits pick bots in the sidebar's order: SynBot, pinned, then the rest.
         if (isOnSynbot) {
-          const { main, pinned, others } = orderedBots(synbotBots);
-          const target = [...(main ? [main] : []), ...pinned, ...others][jumpIndex];
-          if (target) openBot(target);
+          const { tiles, rows } = sidebarBotOrder(synbotBots, readWorkspaceSessions());
+          const target = [...tiles, ...rows][jumpIndex];
+          if (target) openSidebarBot(target, openBot);
           return;
         }
         const threadJumpTargetId = threadJumpThreadIds[jumpIndex];
@@ -8222,14 +8223,18 @@ export default function Sidebar() {
     });
   if (isRailItemAvailable("synbot", railAvailability)) {
     const synbotItem = railItemFor("synbot");
-    for (const bot of synbotBots) {
+    const { tiles: botTiles, rows: botRows } = sidebarBotOrder(synbotBots, workspaceSessions);
+    for (const entry of [...botTiles, ...botRows]) {
+      const { bot } = entry;
+      const host = entry.where === "remote" ? entry.host : null;
       searchPaletteNavigationActions.push({
-        id: `bot-${bot.id}`,
+        id:
+          entry.where === "remote" ? `bot-${entry.session.host.hostId}-${bot.id}` : `bot-${bot.id}`,
         label: bot.name,
-        description: bot.role || t("synbot:botSearchHint"),
-        keywords: [bot.name, bot.role, "bot", "synbot"],
+        description: [host, bot.role || t("synbot:botSearchHint")].filter(Boolean).join(" · "),
+        keywords: [bot.name, bot.role, ...(host ? [host] : []), "bot", "synbot"],
         icon: synbotItem.glyphs.idle,
-        run: () => openBot(bot),
+        run: () => openSidebarBot(entry, openBot),
         requiresQuery: true,
       });
     }
