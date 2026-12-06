@@ -651,11 +651,6 @@ interface ChatViewProps {
    * and questions are answered in those rows, so the composer's own cards stand down.
    */
   renderTranscript?: (input: ChatTranscriptSlotInput) => ReactNode;
-  /**
-   * With `renderTranscript`: a pending approval still docks on the composer (Synara's own
-   * panel, the footer hidden as in a normal chat) instead of being answered in the rows.
-   */
-  dockPendingApprovals?: boolean;
   /** The composer's resting placeholder in place of "Do anything in Synara" (a bot's chat). */
   composerPlaceholder?: string;
   /** Where the row of permission, model and context controls goes instead of under the
@@ -705,7 +700,6 @@ export default function ChatView({
   onOpenLinkedThread,
   openHubWorkerThreadId,
   renderTranscript,
-  dockPendingApprovals,
   composerPlaceholder,
   composerStatusTarget: composerStatusTargetProp,
   composerSendUnderlay,
@@ -2010,9 +2004,6 @@ export default function ChatView({
     activeThreadId === null ? null : `${activeThreadId}:${activeLatestTurn?.turnId ?? "idle"}`;
   const activeTurnInProgress = activeTurnLayoutLive || keepSettledActiveTurnLayout;
   const isComposerApprovalState = activePendingApproval !== null;
-  // A surface drawing its own rows answers approvals there, unless it docks them here.
-  const approvalDockedOnComposer =
-    activePendingApproval !== null && (!renderTranscript || dockPendingApprovals === true);
   const isSidechatExpired = Boolean(activeThread?.sidechatExpiredAt);
   // Embedded and editor chats have no Environment panel to reach their tasks.
   const backgroundTaskStopThreadId =
@@ -6643,7 +6634,7 @@ export default function ChatView({
                 onOpenThread={onNavigateToThread}
               />
             ) : null}
-            {approvalDockedOnComposer && activePendingApproval ? (
+            {renderTranscript ? null : activePendingApproval ? (
               <div className="pb-2">
                 <ComposerPendingApprovalPanel
                   approval={activePendingApproval}
@@ -6657,7 +6648,7 @@ export default function ChatView({
                   onRespond={onRespondToApproval}
                 />
               </div>
-            ) : !renderTranscript && pendingUserInputs.length > 0 ? (
+            ) : pendingUserInputs.length > 0 ? (
               <div className="pb-2">
                 <ComposerPendingUserInputPanel
                   pendingUserInputs={pendingUserInputs}
@@ -6941,7 +6932,7 @@ export default function ChatView({
               {/* Bottom toolbar — hidden while an approval takes over the composer,
                     since the approve/decline actions live in the detached approval card
                     floating above (see ComposerPendingApprovalPanel). */}
-              {approvalDockedOnComposer ? null : (
+              {activePendingApproval && !renderTranscript ? null : (
                 <ChatComposerFooter
                   layout={composerSingleRow ? "row" : "block"}
                   isComposerFooterCompact={isComposerFooterCompact}

@@ -1,7 +1,7 @@
 // FILE: ThreadPane.tsx
 // Purpose: A bot's thread on the SynBot page (HoloBot's thread/TopBar.tsx and ThreadPane.tsx):
 //          the rows scroll under a floating top strip (on the left the name pill with the bot's
-//          face, name and a pencil, which opens its sheet; on the right only the chat's model
+//          face and name, which opens its sheet; on the right only the chat's model
 //          and access controls, which ChatView draws there instead of under the composer; the
 //          bot's default engine, projects and start mode live in its sheet) and Synara's own
 //          composer floats over their end, its Send button in
@@ -9,8 +9,7 @@
 //          HoloBot's rows (MessageList) in its transcript's place. The strip publishes its
 //          height (--thread-top) and the composer's comes from ChatView, so the list keeps its
 //          first and last rows clear of them and fades only where it runs under them; the
-//          thread's error banner (Synara's own, drawn by the rows) sits under the strip. A
-//          pending approval docks on the composer, as in a normal chat.
+//          thread's error banner (Synara's own, drawn by the rows) sits under the strip.
 //          Diffs and browser links open in the thread's own view, thread links in the SynBot
 //          page.
 // Layer: SynBot thread UI
@@ -20,7 +19,6 @@ import type { Bot, ThreadId } from "@synara/contracts";
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { useTranslation } from "~/i18n";
-import { PencilIcon } from "~/lib/icons";
 import type { SplitViewPanePanelState } from "~/splitViewStore";
 
 import { DeferredChatView, noopChatSurfaceAction } from "../../chat/ChatThreadSurfacePrimitives";
@@ -78,7 +76,6 @@ function TopBar({
           >
             <BotFace bot={bot} size="pill" mood={answering ? "working" : botMood(bot.status)} />
             <span className="thread-pill__name">{bot.name}</span>
-            <PencilIcon className="thread-pill__edit" aria-hidden />
           </button>
         </>
       }
@@ -151,7 +148,6 @@ export function ThreadPane({
           composerPlaceholder={t("synbot:placeholder", { name: bot.name })}
           composerStatusTarget={controls}
           composerSendUnderlay={<SendRing moving={answering} />}
-          dockPendingApprovals
         />
       </div>
     </section>

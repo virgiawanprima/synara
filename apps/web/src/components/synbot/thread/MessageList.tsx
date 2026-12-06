@@ -4,10 +4,10 @@
 //          the bot's color (gray in SynBot's own thread) with its images (they open in the
 //          chat's image viewer), the bot's gray bubbles on the left (no face or name: it is the
 //          bot you are talking to; Copy shows on hover), SynBot cards, task cards, hand-offs as
-//          baton cards (their Start / Not now on the baton), worker notices as in Synara's own transcript, failed turns with
-//          Continue; at the end "Waiting for you · approve below" while an approval waits
-//          (ChatView docks it on the composer), the question card, then the typing row (three
-//          dots and what the bot is doing) while it answers. The thread's error shows under the
+//          baton cards (their Start / Not now on the baton), worker notices as in Synara's own
+//          transcript, failed turns with Continue; at the end the pending approval and question
+//          cards (ChatView's own pending interactions), then the typing row (three dots and what
+//          the bot is doing) while it answers. The thread's error shows under the
 //          top strip (`bannerTarget`). Until the thread's history has loaded, an empty thread
 //          shows the loading state, not the first-use intro. ChatView draws this in its
 //          transcript's place, under Synara's own composer.
@@ -31,7 +31,7 @@ import { Text } from "../kit/controls";
 import { useOpenTask } from "../synbotNav";
 import { bubbleInk } from "./bubbleInk";
 import { ChatText } from "./ChatText";
-import { QuestionCard } from "./PendingCards";
+import { ApprovalCard, QuestionCard } from "./PendingCards";
 import type { BatonStart } from "./BatonCard";
 import { MessageFromRow, SynbotCard, delegationStartCard, isLineCard } from "./SynbotCards";
 import { TaskCard } from "./TaskCard";
@@ -293,19 +293,6 @@ function Typing({ bot, step }: { readonly bot: Bot; readonly step: WorkLogEntry 
   );
 }
 
-/** Under the bot's last message while an approval waits: it is docked on the composer. */
-function WaitingNote() {
-  const { t } = useTranslation();
-  return (
-    <div className="row row--bot wait-note">
-      <p className="wait-note__text">
-        {t("synbot:waitingApproval")}
-        <span aria-hidden> ↓</span>
-      </p>
-    </div>
-  );
-}
-
 function FirstUse({ bot }: { readonly bot: Bot }) {
   const { t } = useTranslation();
   return (
@@ -438,7 +425,18 @@ export function MessageList({
             />
           );
         })}
-        {approval ? <WaitingNote /> : null}
+        {approval ? (
+          <div className="row row--group row--bot">
+            <div className="bot bot--card">
+              <ApprovalCard
+                key={approval.requestId}
+                approval={approval}
+                pendingCount={slot.pendingApprovals.length}
+                pending={slot}
+              />
+            </div>
+          </div>
+        ) : null}
         {asking ? (
           <div className="row row--group row--bot">
             <div className="bot bot--card">
