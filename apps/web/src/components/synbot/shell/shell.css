@@ -242,15 +242,6 @@
   overflow-y: auto;
   padding-bottom: var(--hb-gap);
 }
-/* The computer this page shows, under the title (empty with no other computer connected). */
-.hb .sidebar__computer {
-  display: flex;
-  min-width: 0;
-  padding: 0 var(--hb-gap-sm) var(--hb-gap-xs);
-}
-.hb .sidebar__computer:empty {
-  display: none;
-}
 .hb .sidebar__section {
   margin: 0;
   padding: var(--hb-gap) calc(var(--hb-gap-sm) + var(--hb-gap-sm)) var(--hb-gap-sm);
@@ -408,4 +399,34 @@
   .hb .sidebar__more-unreads {
     animation: none;
   }
+}
+
+/* The computer a bot is on, when it is another one (as project rows show theirs). */
+.hb .conversation__top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--hb-gap-sm);
+  min-width: 0;
+}
+.hb .conversation__top .conversation__title {
+  flex: 0 1 auto;
+}
+.hb .conversation__host,
+.hb .tile__host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--hb-text-xs);
+  color: var(--hb-muted);
+}
+.hb .conversation__host {
+  flex-shrink: 0;
+  max-width: 45%;
+}
+.hb .tile__host {
+  max-width: 100%;
+  margin-top: -4px;
+  padding: 0 var(--hb-gap-sm);
+  box-sizing: border-box;
 }

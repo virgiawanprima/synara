@@ -5,7 +5,9 @@
 //          blue one while it works, else Synara's unread dot while it has something unread);
 //          a row per other bot with its face, name and a status line (its last word, "Waiting
 //          for you", or its work) ending in the same dots; "More unreads" floats at the foot
-//          while an unread row is out of view below. A bot's actions
+//          while an unread row is out of view below. Bots on other connected computers sit with
+//          these (their frames publish them), each with its computer's name; one opens on its
+//          own computer. A bot's actions
 //          (Open, Edit, Pin or Unpin, Mark as read or unread, Stop while it works, Remove) open
 //          in Synara's context menu
 //          (native on desktop) from a right-click, the keyboard's menu key or the row's "…"
@@ -16,7 +18,7 @@
 // Exports: SynbotSidebar
 
 import type { Bot, ContextMenuItem } from "@synara/contracts";
-import { useSearch } from "@tanstack/react-router";
+import { useLocation, useSearch } from "@tanstack/react-router";
 import {
   memo,
   useCallback,
@@ -33,9 +35,13 @@ import {
 import { useTranslation } from "~/i18n";
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
 import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
+import { openWorkspacePath } from "~/lib/hosts/workspaceCommands";
+import type { WorkspaceBotSummary } from "~/lib/hosts/workspaceFrame";
+import { type WorkspaceSession, useWorkspaceSessions } from "~/lib/hosts/workspaceSessions";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
 import { latestBotPreview } from "~/synbot/botPreview.logic";
+import { remoteBotPath, remoteSelection } from "~/synbot/remoteBots.logic";
 import { isBotUnread, latestBotReplyAt } from "~/synbot/botUnread.logic";
 import {
   askToRemoveBot,
@@ -52,7 +58,6 @@ import {
 } from "~/synbot/synbotState.logic";
 import { ensureSynbotMain, restartSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
 
-import { WorkspaceSurfaceComputerPicker } from "../../hosts/ComputerPicker";
 import { SidebarIconButton } from "../../SidebarIconButton";
 import { SidebarPanelTitle } from "../../SidebarPanelTitle";
 import { SidebarUnreadCompletionGlyph } from "../../SidebarStatusTrailingGlyph";
@@ -188,20 +193,28 @@ function BotMoreButton({
   );
 }
 
-function Tile({
+/** A tile's look: the face (SynBot's with its star), the name, the dot, and the computer it is
+ * on when that is another one. */
+function TileView({
   bot,
   selected,
-  onMenu,
+  unread,
+  host,
+  onOpen,
+  onContextMenu,
+  more,
 }: {
-  readonly bot: Bot;
+  readonly bot: Pick<Bot, "id" | "kind" | "mascot" | "name" | "status">;
   readonly selected: boolean;
-  readonly onMenu: (bot: Bot, at: { x: number; y: number }) => void;
+  readonly unread: boolean;
+  readonly host?: string | undefined;
+  readonly onOpen: () => void;
+  readonly onContextMenu?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  readonly more?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const openBot = useOpenBot();
   const waiting = bot.status === "waiting";
   const busy = bot.status === "working";
-  const unread = useBotUnread(bot);
   const state = waiting
     ? t("synbot:status_waiting")
     : busy
@@ -209,20 +222,17 @@ function Tile({
       : unread
         ? t("synbot:unread")
         : undefined;
+  const label = [bot.name, host, state].filter(Boolean).join(", ");
   return (
     <div className={`tile${selected ? " tile--selected" : ""}`}>
       <button
         type="button"
         className="tile__main"
         aria-current={selected || undefined}
-        aria-label={state ? `${bot.name}, ${state}` : bot.name}
+        aria-label={label}
         title={state}
-        onClick={() => openBot(bot)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onMenu(bot, menuPoint(event, false));
-        }}
+        onClick={onOpen}
+        onContextMenu={onContextMenu}
       >
         <span className="tile__mascot">
           <BotFace bot={bot} size="tile" mood={botMood(bot.status)} />
@@ -240,15 +250,44 @@ function Tile({
             <SidebarUnreadCompletionGlyph label={t("synbot:unread")} />
           ) : null}
         </span>
+        {host ? <span className="tile__host">{host}</span> : null}
       </button>
-      <BotMoreButton bot={bot} className="tile__more" onOpen={onMenu} />
+      {more}
     </div>
+  );
+}
+
+function Tile({
+  bot,
+  selected,
+  onMenu,
+}: {
+  readonly bot: Bot;
+  readonly selected: boolean;
+  readonly onMenu: (bot: Bot, at: { x: number; y: number }) => void;
+}) {
+  const openBot = useOpenBot();
+  const unread = useBotUnread(bot);
+  return (
+    <TileView
+      bot={bot}
+      selected={selected}
+      unread={unread}
+      onOpen={() => openBot(bot)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu(bot, menuPoint(event, false));
+      }}
+      more={<BotMoreButton bot={bot} className="tile__more" onOpen={onMenu} />}
+    />
   );
 }
 
 function ConversationRow({
   face,
   title,
+  host,
   status,
   tone,
   unread,
@@ -259,14 +298,16 @@ function ConversationRow({
 }: {
   readonly face: ReactNode;
   readonly title: string;
+  /** The computer the bot is on, when it is another one. */
+  readonly host?: string | undefined;
   readonly status: string;
   readonly tone: DotTone;
   /** Something new since the user last read the chat (or they marked it unread). */
   readonly unread: boolean;
   readonly selected: boolean;
-  readonly more: ReactNode;
+  readonly more?: ReactNode;
   readonly onSelect: () => void;
-  readonly onContextMenu: (event: MouseEvent<HTMLButtonElement>) => void;
+  readonly onContextMenu?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
 }) {
   const { t } = useTranslation();
   return (
@@ -283,7 +324,10 @@ function ConversationRow({
       >
         {face}
         <span className="conversation__text">
-          <span className="conversation__title">{title}</span>
+          <span className="conversation__top">
+            <span className="conversation__title">{title}</span>
+            {host ? <span className="conversation__host">{host}</span> : null}
+          </span>
           {/* The last word alone (HoloBot's list); a dot on the right only when the bot is
               working or waiting for you, else Synara's unread dot when it has news. */}
           <span className={`conversation__status conversation__status--${tone}`}>
@@ -441,6 +485,88 @@ function useUnreadBelow(root: RefObject<HTMLDivElement | null>): (() => void) | 
   return below ? () => below.scrollIntoView({ block: "center", behavior: "smooth" }) : null;
 }
 
+/** A bot on another connected computer, as that computer's frame published it. */
+interface RemoteBot {
+  readonly bot: WorkspaceBotSummary;
+  readonly session: WorkspaceSession;
+  readonly host: string;
+}
+
+/** Every connected computer's bots, read from what their frames publish. */
+function useRemoteBots(): readonly RemoteBot[] {
+  const sessions = useWorkspaceSessions();
+  return useMemo(
+    () =>
+      sessions.flatMap((session) =>
+        (session.summary?.bots ?? []).map((bot) => ({
+          bot,
+          session,
+          host: session.host.hostName,
+        })),
+      ),
+    [sessions],
+  );
+}
+
+function isRemoteSelected(
+  entry: RemoteBot,
+  selection: ReturnType<typeof remoteSelection>,
+): boolean {
+  if (!selection) return false;
+  if (selection.environmentId !== entry.session.host.executionScope.environmentId) return false;
+  return selection.botId === null ? entry.bot.kind === "main" : selection.botId === entry.bot.id;
+}
+
+function RemoteTile({
+  entry,
+  selected,
+}: {
+  readonly entry: RemoteBot;
+  readonly selected: boolean;
+}) {
+  return (
+    <TileView
+      bot={entry.bot}
+      selected={selected}
+      unread={entry.bot.unread}
+      host={entry.host}
+      onOpen={() => openWorkspacePath(entry.session, remoteBotPath(entry.bot))}
+    />
+  );
+}
+
+function RemoteBotRow({
+  entry,
+  selected,
+}: {
+  readonly entry: RemoteBot;
+  readonly selected: boolean;
+}) {
+  const { t } = useTranslation();
+  const { bot } = entry;
+  const waiting = bot.status === "waiting";
+  const busy = bot.status === "working";
+  const status = waiting
+    ? bot.preview
+      ? t("synbot:waitingOnYouLine", { line: bot.preview })
+      : t("synbot:status_waiting")
+    : busy
+      ? t("synbot:isWorking", { name: bot.name })
+      : (bot.preview ?? bot.role);
+  return (
+    <ConversationRow
+      face={<BotFace bot={bot} size="row" mood={botMood(bot.status)} />}
+      title={bot.name}
+      host={entry.host}
+      status={status}
+      tone={waiting ? "attention" : busy ? "active" : "muted"}
+      unread={bot.unread}
+      selected={selected}
+      onSelect={() => openWorkspacePath(entry.session, remoteBotPath(bot))}
+    />
+  );
+}
+
 /** Reloads SynBot after a failed load. */
 function retryLoad() {
   restartSynbotLiveSync();
@@ -457,9 +583,20 @@ export function SynbotSidebar() {
   const openCreate = useBotEditor((store) => store.openCreate);
   const showMenu = useBotMenu();
   const { main, pinned, others } = orderedBots(data.bots);
-  // The page shows the same bot: a stale `?bot=` highlights SynBot, as the page opens it.
-  const activeBotId = selectedBot(data, search.bot)?.id ?? null;
+  const location = useLocation({
+    select: (current) => ({ pathname: current.pathname, searchStr: current.searchStr }),
+  });
+  const remote = remoteSelection(location.pathname, location.searchStr);
+  // The page shows the same bot: a stale `?bot=` highlights SynBot, as the page opens it. On
+  // another computer's page, none of this computer's bots is the one shown.
+  const activeBotId =
+    location.pathname === "/remote" ? null : (selectedBot(data, search.bot)?.id ?? null);
   const tiles = main ? [main, ...pinned] : pinned;
+  // Every connected computer's bots sit with this one's, as the classic sidebar lists every
+  // computer's projects: its SynBot and pinned bots as tiles, the rest as rows.
+  const remoteBots = useRemoteBots();
+  const remoteTiles = remoteBots.filter((entry) => entry.bot.kind === "main" || entry.bot.pinned);
+  const remoteRows = remoteBots.filter((entry) => entry.bot.kind !== "main" && !entry.bot.pinned);
   const stoppable = synbotHasStoppableWork(data);
 
   let body: ReactNode;
@@ -481,24 +618,40 @@ export function SynbotSidebar() {
   } else {
     body = (
       <>
-        {tiles.length > 0 ? (
+        {tiles.length + remoteTiles.length > 0 ? (
           <div className="tiles" role="group" aria-label={t("synbot:pinned")}>
             {tiles.map((bot) => (
               <Tile key={bot.id} bot={bot} selected={activeBotId === bot.id} onMenu={showMenu} />
+            ))}
+            {remoteTiles.map((entry) => (
+              <RemoteTile
+                key={`${entry.session.host.hostId}:${entry.bot.id}`}
+                entry={entry}
+                selected={isRemoteSelected(entry, remote)}
+              />
             ))}
           </div>
         ) : null}
         <div className="sidebar__scroll">
           <nav className="conversations" aria-label={t("synbot:myBots")}>
-            {others.length > 0 ? (
-              others.map((bot) => (
-                <BotRow
-                  key={bot.id}
-                  bot={bot}
-                  selected={activeBotId === bot.id}
-                  onMenu={showMenu}
-                />
-              ))
+            {others.length + remoteRows.length > 0 ? (
+              <>
+                {others.map((bot) => (
+                  <BotRow
+                    key={bot.id}
+                    bot={bot}
+                    selected={activeBotId === bot.id}
+                    onMenu={showMenu}
+                  />
+                ))}
+                {remoteRows.map((entry) => (
+                  <RemoteBotRow
+                    key={`${entry.session.host.hostId}:${entry.bot.id}`}
+                    entry={entry}
+                    selected={isRemoteSelected(entry, remote)}
+                  />
+                ))}
+              </>
             ) : (
               <div className="conversations__none">
                 <span>{t("synbot:noBotsYet")}</span>
@@ -543,11 +696,6 @@ export function SynbotSidebar() {
           />
         ) : null}
       </SidebarPanelTitle>
-      {/* Bots live on the computer they were made on: which one this page shows, and the switch
-          to another's SynBot (only once another computer is connected). */}
-      <div className="sidebar__computer">
-        <WorkspaceSurfaceComputerPicker path="/synbot" />
-      </div>
       {body}
     </div>
   );

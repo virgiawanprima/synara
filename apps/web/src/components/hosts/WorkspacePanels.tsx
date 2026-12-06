@@ -100,6 +100,7 @@ import { useTerminalStateStore } from "../../terminalStateStore";
 import { useSidebar } from "../ui/sidebar";
 import { modelPickerShortcutRowIndex } from "../chat/ComposerModelPicker.logic";
 import { t } from "~/i18n";
+import { useFrameBotSummaries } from "~/synbot/botSummaries";
 
 /**
  * Sends a project pin change while it is marked pending. A failed write restores the
@@ -475,6 +476,7 @@ export function WorkspaceFrameNavigation() {
     readServerGitHubProvisioningCapability,
   );
   const { data: automationData } = useAutomationList();
+  const bots = useFrameBotSummaries();
   const automations = useMemo(() => {
     const latestRuns = new Map<string, AutomationRun>();
     for (const run of automationData?.runs ?? []) {
@@ -819,6 +821,7 @@ export function WorkspaceFrameNavigation() {
     const pinnedProjectIdSet = new Set(pinnedProjectIds);
     frame.publish({
       ...(automations ? { automations } : {}),
+      ...(bots ? { bots } : {}),
       projects: projects.map((project) => ({
         id: project.id,
         kind: project.kind,
@@ -842,6 +845,7 @@ export function WorkspaceFrameNavigation() {
     });
   }, [
     automations,
+    bots,
     drafts,
     frame,
     hydrated,

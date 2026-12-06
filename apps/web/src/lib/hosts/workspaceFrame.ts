@@ -1,5 +1,6 @@
 import type { WorkspaceAutomationDraft } from "./automationWorkspace";
 import type {
+  Bot,
   DesktopCustomTitleBarState,
   DesktopWindowTranslucency,
   ExecutionEnvironmentDescriptor,
@@ -40,9 +41,21 @@ export interface WorkspaceSummary {
     readonly detail: string;
     readonly unread: boolean;
   }[];
+  /** SynBot's bots on this computer (Beta); absent where SynBot is off or not loaded yet. */
+  readonly bots?: readonly WorkspaceBotSummary[];
   readonly path: string;
   readonly activeProjectId?: string;
   readonly state: WsTransportState;
+}
+
+/** A bot as another computer's SynBot sidebar lists it: who it is and where it stands. */
+export interface WorkspaceBotSummary extends Pick<
+  Bot,
+  "id" | "kind" | "name" | "role" | "mascot" | "pinned" | "threadId" | "status"
+> {
+  readonly unread: boolean;
+  /** Its last words, one line; null when this computer has not loaded its chat. */
+  readonly preview: string | null;
 }
 
 export interface WorkspaceNavigation {
