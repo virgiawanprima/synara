@@ -1,4 +1,4 @@
-import { ENGINE, expect, test, type Bot, type Synbot } from "./synbot.ts";
+import { ENGINE, expect, sleep, test, type Bot, type Synbot } from "./synbot.ts";
 
 interface Task {
   readonly id: string;
@@ -9,8 +9,6 @@ interface Task {
 interface Settings {
   readonly maxParallelTasks: number;
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const tasksOf = async (synbot: Synbot, bot: Bot) =>
   ((await synbot.bots()).tasks as Array<{ botId: string; task: Task }>)

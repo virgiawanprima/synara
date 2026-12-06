@@ -10,37 +10,26 @@ import { test, type Browser } from "@e2e-dev/web";
 import { expect, type TestFixtures } from "e2e";
 
 import type { Script } from "../fake-agent/fakeAcpAgent.ts";
+import {
+  ENGINE,
+  accountUrl,
+  botDraft,
+  call,
+  codeOf,
+  loadApp,
+  navigate,
+  readLogAt,
+  setBilling as setBillingIn,
+  signIn,
+  skipFirstRunSheets,
+  sleep,
+  startTurn,
+} from "../page.ts";
 import { STABLE } from "../paths.ts";
-import { ENGINE } from "../scenarios/synbot.ts";
-
-type Outcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly code: string | null; readonly message: string };
 
 const LOG_PATH = nodePath.join(STABLE.STATE_DIR, "log.ndjson");
 const SCRIPT_PATH = nodePath.join(STABLE.STATE_DIR, "script.json");
 const FAKE_BOT_ID = "00000000-0000-4000-8000-00000000b075";
-
-const call = (browser: Browser, method: string, input?: unknown) =>
-  browser.evaluate(
-    async (request: { method: string; input: unknown }) => {
-      const api = (await import("/src/nativeApi.ts")).readNativeApi();
-      if (!api) throw new Error("native API is not ready");
-      const [namespace, name] = request.method.split(".");
-      try {
-        const value = await api[namespace][name](request.input ?? undefined);
-        return { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) };
-      } catch (cause) {
-        const error = cause as { code?: unknown; message?: unknown; _tag?: unknown };
-        return {
-          ok: false,
-          code: typeof error?.code === "string" ? error.code : null,
-          message: typeof error?.message === "string" ? error.message : String(cause),
-        };
-      }
-    },
-    { method, input: input ?? null } as never,
-  ) as Promise<Outcome>;
 
 /**
  * Opens a fresh `bots.subscribe` stream from the page; what it delivers collects under `key`.
@@ -67,46 +56,17 @@ const received = (browser: Browser, key: string) =>
     (name: string) => (window as unknown as Record<string, string[]>)[name] ?? [],
     key as never,
   ) as Promise<string[]>;
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const openApp = async (app: TestFixtures["app"], browser: Browser) => {
-  await app.open("/");
-  await expect
-    .poll(
-      () =>
-        browser.evaluate(async () => Boolean((await import("/src/nativeApi.ts")).readNativeApi())),
-      { timeout: 60_000 },
-    )
-    .toBe(true);
-};
+const readLog = () => readLogAt(LOG_PATH);
 
-const readLog = () => {
-  try {
-    return nodeFs
-      .readFileSync(LOG_PATH, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-  } catch {
-    return [];
-  }
-};
+const setBilling = (mode: "free" | "alto" | "error") => setBillingIn(STABLE.STATE_DIR, mode);
 
-const account = () =>
-  (
-    JSON.parse(nodeFs.readFileSync(nodePath.join(STABLE.STATE_DIR, "account.json"), "utf8")) as {
-      url: string;
-    }
-  ).url;
-
-const setBilling = async (mode: "free" | "alto" | "error") => {
-  const response = await fetch(`${account()}/__scenario/billing`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mode }),
+/** A "Paid bot", made while Alto is active. */
+const createPaidBot = (browser: Browser) =>
+  call(browser, "bots.create", {
+    requestId: `stable-${nodeCrypto.randomUUID()}`,
+    ...botDraft("Paid bot", "Made while Alto was active"),
   });
-  expect(response.status).toBe(200);
-};
 
 /** Every SynBot entry point a client can reach, with inputs that would act if allowed. */
 const botCalls = (botId: string, threadId: string) =>
@@ -117,12 +77,7 @@ const botCalls = (botId: string, threadId: string) =>
       "bots.create",
       {
         requestId: `tamper-${nodeCrypto.randomUUID()}`,
-        name: "Tamper",
-        role: "Should never exist",
-        mascot: { shape: "circle", color: "#1a80fa" },
-        scope: { projects: "all", paths: [] },
-        modelSelection: ENGINE,
-        autonomy: "auto",
+        ...botDraft("Tamper", "Should never exist"),
       },
     ],
     ["bots.update", { id: botId, name: "Tampered" }],
@@ -146,8 +101,7 @@ const endCalls = (threadId: string) =>
 async function expectAllRefused(browser: Browser, botId: string, threadId: string) {
   const outcomes: Record<string, string> = {};
   for (const [method, input] of botCalls(botId, threadId)) {
-    const outcome = await call(browser, method, input);
-    outcomes[method] = outcome.ok ? "ALLOWED" : (outcome.code ?? outcome.message);
+    outcomes[method] = codeOf(await call(browser, method, input));
   }
   expect(outcomes).toEqual(
     Object.fromEntries(
@@ -156,8 +110,7 @@ async function expectAllRefused(browser: Browser, botId: string, threadId: strin
   );
   const ends: string[] = [];
   for (const [method, input] of endCalls(threadId)) {
-    const outcome = await call(browser, method, input);
-    ends.push(`${method}:${outcome.ok ? "ALLOWED" : (outcome.code ?? outcome.message)}`);
+    ends.push(`${method}:${codeOf(await call(browser, method, input))}`);
   }
   expect(ends[0]).toBe("bots.stopAll:ALLOWED");
   for (const end of ends) expect(end).not.toContain("SUBSCRIPTION_REQUIRED");
@@ -165,9 +118,7 @@ async function expectAllRefused(browser: Browser, botId: string, threadId: strin
 
 async function expectGateOnRoutes(browser: Browser, screen: TestFixtures["screen"], botId: string) {
   for (const path of [`/synbot?bot=${botId}`, "/synbot?new=bot", "/synbot"]) {
-    await browser.evaluate(async (target: string) => {
-      (await import("/src/appNavigation.ts")).appHistory.push(target);
-    }, path as never);
+    await navigate(browser, path);
     await expect(screen.getByText("SynBot requires Synara Alto (Pro)").first()).toBeVisible({
       timeout: 30_000,
     });
@@ -181,17 +132,11 @@ test("Stable without Alto refuses every SynBot entry point and never runs a bot"
   browser,
   screen,
 }) => {
-  await browser.addInitScript((worktrees: string) => {
-    const seen = JSON.stringify([worktrees]);
-    localStorage.setItem("synara:app-tour:v1", seen);
-    localStorage.setItem("synara:project-import-announcement:v1", seen);
-    localStorage.setItem("synara:activity-onboarding:v1", "seen");
-    localStorage.setItem("synara:tasks-onboarding:v1", "seen");
-  }, STABLE.WORKTREES_DIR as never);
+  await skipFirstRunSheets(browser, STABLE.WORKTREES_DIR);
   nodeFs.mkdirSync(STABLE.STATE_DIR, { recursive: true });
   nodeFs.rmSync(LOG_PATH, { force: true });
   nodeFs.writeFileSync(SCRIPT_PATH, JSON.stringify({ rules: [], fallback: [{ say: "SILENT" }] }));
-  await openApp(app, browser);
+  await loadApp(app, browser);
   const fakeThread = nodeCrypto.randomUUID();
 
   // 1. Signed out.
@@ -201,14 +146,7 @@ test("Stable without Alto refuses every SynBot entry point and never runs a bot"
   await app.screenshot("signed-out-gate");
 
   // 2. Signed in on Free.
-  expect((await call(browser, "account.sendOtp", { email: "scenario@example.invalid" })).ok).toBe(
-    true,
-  );
-  const signIn = await call(browser, "account.authenticateOtp", {
-    email: "scenario@example.invalid",
-    code: "123456",
-  });
-  expect(signIn.ok, JSON.stringify(signIn)).toBe(true);
+  await signIn(browser);
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   await expectAllRefused(browser, FAKE_BOT_ID, fakeThread);
   await expectGateOnRoutes(browser, screen, FAKE_BOT_ID);
@@ -231,15 +169,7 @@ test("Stable without Alto refuses every SynBot entry point and never runs a bot"
     .toContain("snapshot");
   const main = await call(browser, "bots.ensureMain", {});
   expect(main.ok, JSON.stringify(main)).toBe(true);
-  const created = await call(browser, "bots.create", {
-    requestId: `stable-${nodeCrypto.randomUUID()}`,
-    name: "Paid bot",
-    role: "Made while Alto was active",
-    mascot: { shape: "circle", color: "#1a80fa" },
-    scope: { projects: "all", paths: [] },
-    modelSelection: ENGINE,
-    autonomy: "auto",
-  });
+  const created = await createPaidBot(browser);
   expect(created.ok, JSON.stringify(created)).toBe(true);
   const paid = (created as { value: { id: string; threadId: string } }).value;
   const mainBot = (main as { value: { id: string; threadId: string } }).value;
@@ -250,7 +180,7 @@ test("Stable without Alto refuses every SynBot entry point and never runs a bot"
   await expectAllRefused(browser, paid.id, paid.threadId);
   // An open window keeps the SynBot it already loaded (the server refuses everything, as above);
   // the gate comes back on the next load. See the scenario report.
-  await openApp(app, browser);
+  await loadApp(app, browser);
   await expectGateOnRoutes(browser, screen, paid.id);
   await app.screenshot("lapsed-gate");
   await subscribe(browser, "lapsedStream");
@@ -274,20 +204,7 @@ test("Stable without Alto refuses every SynBot entry point and never runs a bot"
   };
   nodeFs.writeFileSync(SCRIPT_PATH, JSON.stringify(script));
   // A turn in the bot's own thread, started without the bots API.
-  const turn = await call(browser, "orchestration.dispatchCommand", {
-    type: "thread.turn.start",
-    commandId: nodeCrypto.randomUUID(),
-    threadId: paid.threadId,
-    message: {
-      messageId: nodeCrypto.randomUUID(),
-      role: "user",
-      text: "TAMPER-1 delegate to SynBot",
-      attachments: [],
-    },
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    createdAt: new Date().toISOString(),
-  });
+  const turn = await startTurn(browser, paid.threadId, "TAMPER-1 delegate to SynBot");
   expect(turn.ok, JSON.stringify(turn)).toBe(true);
   await expect
     .poll(() => readLog().some((e) => e.event === "step" && e.say === "Tamper attempt done."), {
@@ -332,7 +249,7 @@ test("Stable without Alto refuses every SynBot entry point and never runs a bot"
 });
 
 const billingReads = async () => {
-  const response = await fetch(`${account()}/__scenario/state`);
+  const response = await fetch(`${accountUrl(STABLE.STATE_DIR)}/__scenario/state`);
   return ((await response.json()) as { billingReads: number }).billingReads;
 };
 
@@ -340,18 +257,11 @@ test("the gate costs nothing outside bot chats, and a lapse or sign-out reaches 
   app,
   browser,
 }) => {
-  await openApp(app, browser);
+  await loadApp(app, browser);
   // Left signed in by the first test. Make sure of it, on Alto.
   const status = await call(browser, "account.status");
   if (!status.ok || (status.value as { state?: string } | null)?.state !== "signed-in") {
-    expect((await call(browser, "account.sendOtp", { email: "scenario@example.invalid" })).ok).toBe(
-      true,
-    );
-    const signIn = await call(browser, "account.authenticateOtp", {
-      email: "scenario@example.invalid",
-      code: "123456",
-    });
-    expect(signIn.ok, JSON.stringify(signIn)).toBe(true);
+    await signIn(browser);
   }
   await setBilling("alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
@@ -363,15 +273,7 @@ test("the gate costs nothing outside bot chats, and a lapse or sign-out reaches 
     listed as { value: { bots: Array<{ id: string; name: string; threadId: string }> } }
   ).value.bots.find((bot) => bot.name === "Paid bot");
   if (!paid) {
-    const made = await call(browser, "bots.create", {
-      requestId: `stable-${nodeCrypto.randomUUID()}`,
-      name: "Paid bot",
-      role: "Made while Alto was active",
-      mascot: { shape: "circle", color: "#1a80fa" },
-      scope: { projects: "all", paths: [] },
-      modelSelection: ENGINE,
-      autonomy: "auto",
-    });
+    const made = await createPaidBot(browser);
     expect(made.ok, JSON.stringify(made)).toBe(true);
     paid = (made as { value: { id: string; name: string; threadId: string } }).value;
   }
@@ -415,16 +317,6 @@ test("the gate costs nothing outside bot chats, and a lapse or sign-out reaches 
     fallback: [{ say: "SILENT" }],
   };
   nodeFs.writeFileSync(SCRIPT_PATH, JSON.stringify(script));
-  const turnIn = (threadId: string, text: string) =>
-    call(browser, "orchestration.dispatchCommand", {
-      type: "thread.turn.start",
-      commandId: nodeCrypto.randomUUID(),
-      threadId,
-      message: { messageId: nodeCrypto.randomUUID(), role: "user", text, attachments: [] },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      createdAt: new Date().toISOString(),
-    });
 
   // (a) Without Alto, turns in a plain chat never ask the Account API. They are spaced past the
   // gate's 5 s denial cache, so each would have been a fresh billing read.
@@ -432,7 +324,7 @@ test("the gate costs nothing outside bot chats, and a lapse or sign-out reaches 
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   const beforeTurns = await billingReads();
   for (let index = 1; index <= 3; index += 1) {
-    const sent = await turnIn(plainThread, `PLAIN-TURN ${index}`);
+    const sent = await startTurn(browser, plainThread, `PLAIN-TURN ${index}`);
     expect(sent.ok, JSON.stringify(sent)).toBe(true);
     await expect
       .poll(
@@ -454,7 +346,7 @@ test("the gate costs nothing outside bot chats, and a lapse or sign-out reaches 
   // (c) A bot works on Alto, then Alto lapses: Stop all still stops it.
   await setBilling("alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
-  expect((await turnIn(paid.threadId, "LONG-WORK please")).ok).toBe(true);
+  expect((await startTurn(browser, paid.threadId, "LONG-WORK please")).ok).toBe(true);
   await expect
     .poll(
       () =>
@@ -495,14 +387,7 @@ test("the gate costs nothing outside bot chats, and a lapse or sign-out reaches 
     .toContain("bot-upserted");
   expect((await call(browser, "account.signOut")).ok).toBe(true);
   const seenAtSignOut = (await received(browser, "liveStream")).length;
-  expect((await call(browser, "account.sendOtp", { email: "scenario@example.invalid" })).ok).toBe(
-    true,
-  );
-  const again = await call(browser, "account.authenticateOtp", {
-    email: "scenario@example.invalid",
-    code: "123456",
-  });
-  expect(again.ok, JSON.stringify(again)).toBe(true);
+  await signIn(browser);
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   const renamedBack = await call(browser, "bots.update", { id: paid.id, name: "Paid bot" });
   expect(renamedBack.ok, JSON.stringify(renamedBack)).toBe(true);

@@ -1,10 +1,7 @@
-import { expect, test, type Bot, type LogEntry, type Synbot } from "./synbot.ts";
+import { REPORT, expect, sleep, test, type Bot, type LogEntry, type Synbot } from "./synbot.ts";
 
 // SynBot → Frontend → QA: work handed on belongs to the hand-off that handed it on, so SynBot
 // hears the end of the chain (QA reported to Frontend and Frontend answered), once.
-
-const REPORT = "SynBot report for work you delegated";
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const isPrompt = (bot: string, text: string) => (e: LogEntry) =>
   e.event === "prompt" &&

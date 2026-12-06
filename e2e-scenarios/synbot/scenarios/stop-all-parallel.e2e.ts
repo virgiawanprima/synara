@@ -1,11 +1,9 @@
-import { expect, test } from "./synbot.ts";
+import { REPORT, expect, sleep, test } from "./synbot.ts";
 
 // One request, three hand-offs: one finishes first (settled, its recap held for the others), two
 // are still working when the user presses Stop all. Both stop, and the held recap never wakes
 // SynBot afterwards, not even on a later settle sweep (every 10 s).
 
-const REPORT = "SynBot report for work you delegated";
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const handOff = (botId: string, requestId: string) => ({
   tool: "synara_bot_delegate",
   args: { botId, brief: `PARALLEL ${requestId}`, requestId },

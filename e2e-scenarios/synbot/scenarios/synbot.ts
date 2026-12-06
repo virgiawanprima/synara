@@ -15,9 +15,22 @@ import { test as base, type Browser } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 import type { Script } from "../fake-agent/fakeAcpAgent.ts";
+import {
+  ENGINE,
+  botDraft,
+  loadApp,
+  navigate,
+  readLogAt,
+  rpc as rpcIn,
+  skipFirstRunSheets,
+  sleep,
+} from "../page.ts";
 import { RUN_DIR, runPaths } from "../paths.ts";
 
-export const ENGINE = { provider: "grok", model: "grok-4.6" } as const;
+export { ENGINE, sleep };
+
+/** How a report for delegated work opens in the prompt of the bot that asked. */
+export const REPORT = "SynBot report for work you delegated";
 
 export interface Bot {
   readonly id: string;
@@ -41,34 +54,6 @@ export interface LogEntry {
   readonly result?: unknown;
   readonly rule?: number;
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Runs `api.<namespace>.<method>(input)` in the page. */
-const rpcIn = (browser: Browser, method: string, input: unknown) =>
-  browser.evaluate(
-    async (call: { method: string; input: unknown }) => {
-      const module = await import("/src/nativeApi.ts");
-      const api = module.readNativeApi();
-      if (!api) throw new Error("native API is not ready");
-      const [namespace, name] = call.method.split(".");
-      const result = await api[namespace][name](call.input);
-      return result === undefined ? null : JSON.parse(JSON.stringify(result));
-    },
-    { method, input } as never,
-  );
-
-const readLogAt = (logPath: string): LogEntry[] => {
-  try {
-    return nodeFs
-      .readFileSync(logPath, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as LogEntry);
-  } catch {
-    return [];
-  }
-};
 
 export interface Synbot {
   readonly projectId: string;
@@ -100,17 +85,11 @@ export const makeSynbotTest = (paths: ReturnType<typeof runPaths>) => {
   const SCRIPT_PATH = nodePath.join(STATE_DIR, "script.json");
   const LOG_PATH = nodePath.join(STATE_DIR, "log.ndjson");
   const PROJECT_PATH = nodePath.join(STATE_DIR, "project.json");
-  const readLog = () => readLogAt(LOG_PATH);
+  const readLog = () => readLogAt<LogEntry>(LOG_PATH);
   return base.extend<{ synbot: Synbot }>({
     synbot: async ({ app, browser, screen }, use) => {
       // First-run sheets are keyed by the installation's worktrees folder.
-      await browser.addInitScript((worktrees: string) => {
-        const seen = JSON.stringify([worktrees]);
-        localStorage.setItem("synara:app-tour:v1", seen);
-        localStorage.setItem("synara:project-import-announcement:v1", seen);
-        localStorage.setItem("synara:activity-onboarding:v1", "seen");
-        localStorage.setItem("synara:tasks-onboarding:v1", "seen");
-      }, WORKTREES_DIR as never);
+      await skipFirstRunSheets(browser, WORKTREES_DIR);
       nodeFs.mkdirSync(STATE_DIR, { recursive: true });
       // Keep the previous test's log next to it for debugging; every test starts a fresh one.
       if (nodeFs.existsSync(LOG_PATH)) {
@@ -121,16 +100,7 @@ export const makeSynbotTest = (paths: ReturnType<typeof runPaths>) => {
         JSON.stringify({ rules: [], fallback: [{ say: "SILENT" }] }),
       );
 
-      await app.open("/");
-      await expect
-        .poll(
-          () =>
-            browser.evaluate(async () =>
-              Boolean((await import("/src/nativeApi.ts")).readNativeApi()),
-            ),
-          { timeout: 60_000 },
-        )
-        .toBe(true);
+      await loadApp(app, browser);
       // "/" restores the last route or opens a fresh chat, asynchronously. A test that navigates
       // before that lands gets pulled back off its page by the late redirect (an app race on
       // main: RestoreOrCreateChatRoute does not cancel a fresh chat already being created).
@@ -194,11 +164,7 @@ export const makeSynbotTest = (paths: ReturnType<typeof runPaths>) => {
         async bot(input) {
           return rpc<Bot>("bots.create", {
             requestId: `scenario-${input.name}-${nodeCrypto.randomUUID()}`,
-            name: input.name,
-            role: input.role ?? `${input.name} work`,
-            mascot: { shape: "circle", color: "#1a80fa" },
-            scope: { projects: "all", paths: [] },
-            modelSelection: ENGINE,
+            ...botDraft(input.name, input.role ?? `${input.name} work`),
             taskModelSelection: ENGINE,
             autonomy: input.autonomy ?? "auto",
             ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
@@ -207,9 +173,7 @@ export const makeSynbotTest = (paths: ReturnType<typeof runPaths>) => {
         bots: () => rpc("bots.list"),
         async open(bot) {
           const target = bot && bot.kind !== "main" ? `/synbot?bot=${bot.id}` : "/synbot";
-          await browser.evaluate(async (path: string) => {
-            (await import("/src/appNavigation.ts")).appHistory.push(path);
-          }, target as never);
+          await navigate(browser, target);
           // The SynBot page's own composer: the chat home has one too, so any composer would
           // let a test type into home when the navigation has not landed.
           await expect(

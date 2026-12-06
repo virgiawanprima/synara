@@ -10,8 +10,17 @@ import { test, type Browser } from "@e2e-dev/web";
 import { expect, type TestFixtures } from "e2e";
 
 import type { Script } from "../fake-agent/fakeAcpAgent.ts";
+import {
+  ENGINE,
+  loadApp,
+  navigate,
+  recordSockets,
+  recordSynbotStatuses,
+  rpc,
+  skipFirstRunSheets,
+  sleep,
+} from "../page.ts";
 import { OLD_HOST } from "../paths.ts";
-import { ENGINE } from "../scenarios/synbot.ts";
 
 interface ProxyState {
   readonly connections: number;
@@ -20,32 +29,17 @@ interface ProxyState {
 }
 
 const UNAVAILABLE = "SynBot isn't available on this computer.";
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const SCRIPT_PATH = nodePath.join(OLD_HOST.STATE_DIR, "script.json");
 
-const proxyState = async (): Promise<ProxyState> => {
-  const { url } = JSON.parse(
-    nodeFs.readFileSync(nodePath.join(OLD_HOST.STATE_DIR, "proxy.json"), "utf8"),
-  ) as { url: string };
-  return (await (await fetch(`${url}/__scenario/state`)).json()) as ProxyState;
-};
+const proxyUrl = () =>
+  (
+    JSON.parse(nodeFs.readFileSync(nodePath.join(OLD_HOST.STATE_DIR, "proxy.json"), "utf8")) as {
+      url: string;
+    }
+  ).url;
 
-const rpc = (browser: Browser, method: string, input: unknown) =>
-  browser.evaluate(
-    async (call: { method: string; input: unknown }) => {
-      const api = (await import("/src/nativeApi.ts")).readNativeApi();
-      if (!api) throw new Error("native API is not ready");
-      const [namespace, name] = call.method.split(".");
-      const result = await api[namespace][name](call.input);
-      return result === undefined ? null : JSON.parse(JSON.stringify(result));
-    },
-    { method, input } as never,
-  );
-
-const navigate = (browser: Browser, path: string) =>
-  browser.evaluate(async (target: string) => {
-    (await import("/src/appNavigation.ts")).appHistory.push(target);
-  }, path as never);
+const proxyState = async (): Promise<ProxyState> =>
+  (await (await fetch(`${proxyUrl()}/__scenario/state`)).json()) as ProxyState;
 
 /** Sockets the page opened and SynBot statuses it went through (see openApp). */
 const pageProbe = (browser: Browser) =>
@@ -55,40 +49,11 @@ const pageProbe = (browser: Browser) =>
   }) as Promise<{ sockets: number; statuses: string[] }>;
 
 async function openApp(app: TestFixtures["app"], browser: Browser) {
-  await browser.addInitScript((worktrees: string) => {
-    const seen = JSON.stringify([worktrees]);
-    localStorage.setItem("synara:app-tour:v1", seen);
-    localStorage.setItem("synara:project-import-announcement:v1", seen);
-    localStorage.setItem("synara:activity-onboarding:v1", "seen");
-    localStorage.setItem("synara:tasks-onboarding:v1", "seen");
-    // Every socket the page opens, so a reconnect loop shows even if the proxy missed one.
-    const Native = window.WebSocket;
-    const opened: string[] = [];
-    (window as unknown as { __sockets: string[] }).__sockets = opened;
-    window.WebSocket = class extends Native {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols);
-        opened.push(String(url).split("?")[0] ?? "");
-      }
-    } as typeof WebSocket;
-  }, OLD_HOST.WORKTREES_DIR as never);
-  await app.open("/");
-  await expect
-    .poll(
-      () =>
-        browser.evaluate(async () => Boolean((await import("/src/nativeApi.ts")).readNativeApi())),
-      { timeout: 60_000 },
-    )
-    .toBe(true);
-  // Every SynBot status the page goes through from here on.
-  await browser.evaluate(async () => {
-    const { useSynbotStore } = await import("/src/synbot/synbotStore.ts");
-    const seen = [useSynbotStore.getState().status];
-    (window as unknown as { __synbotStatuses: string[] }).__synbotStatuses = seen;
-    useSynbotStore.subscribe((state: { status: string }) => {
-      if (seen.at(-1) !== state.status) seen.push(state.status);
-    });
-  });
+  await skipFirstRunSheets(browser, OLD_HOST.WORKTREES_DIR);
+  // Every socket the page opens, so a reconnect loop shows even if the proxy missed one.
+  await recordSockets(browser);
+  await loadApp(app, browser);
+  await recordSynbotStatuses(browser);
 }
 
 // A host built before SynBot answers `bots.*` with a connection-wide RPC Defect ("Unknown request
@@ -140,10 +105,7 @@ test("A host without SynBot says SynBot is not available, once, and keeps its so
 const PROJECT_PATH = nodePath.join(OLD_HOST.STATE_DIR, "project.json");
 
 const setRenameBots = async (renameBots: boolean) => {
-  const { url } = JSON.parse(
-    nodeFs.readFileSync(nodePath.join(OLD_HOST.STATE_DIR, "proxy.json"), "utf8"),
-  ) as { url: string };
-  const response = await fetch(`${url}/__scenario/mode`, {
+  const response = await fetch(`${proxyUrl()}/__scenario/mode`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ renameBots }),

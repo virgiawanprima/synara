@@ -1,9 +1,7 @@
 // The main SynBot routes instead of working: its prompt tells it to hand fitting work to a bot
 // and say who is on it in one line, and the report it gets back asks for one short recap. The
 // chat then reads in order: the request, the one-line status, the hand-off, the report, the recap.
-import { expect, test } from "./synbot.ts";
-
-const REPORT = "SynBot report for work you delegated";
+import { REPORT, expect, test } from "./synbot.ts";
 
 test("The main SynBot hands the work to a bot, posts a one-line status, then one recap", async ({
   synbot,
