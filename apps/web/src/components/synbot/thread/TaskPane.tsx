@@ -20,7 +20,6 @@ import { retainThreadDetailSubscription } from "~/threadDetailSubscriptionRetent
 
 import { DeferredChatView, noopChatSurfaceAction } from "../../chat/ChatThreadSurfacePrimitives";
 import { BotFace, taskMood } from "../BotFace";
-import { Backdrop } from "../kit/Backdrop";
 import { CapsuleButton, Chip, IconButton, Pane, Strip, Text } from "../kit/controls";
 import { useOpenTask } from "../synbotNav";
 import { useTimeAgo } from "./CardParts";
@@ -61,7 +60,6 @@ export function TaskPane({
   const openThreadLink = useOpenThreadLink();
   return (
     <Pane width="sessions" edge="left" className="task-pane">
-      <Backdrop />
       <Strip
         className="task-bar"
         leading={

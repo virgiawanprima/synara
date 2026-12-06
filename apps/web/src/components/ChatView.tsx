@@ -5241,7 +5241,12 @@ export default function ChatView({
       collapseAccountName={!composerFooterControlsPlan.showAccountName}
       hideContextWindowLabel={!composerFooterControlsPlan.showContextWindowLabel}
       contextWindowLabel={composerContextWindowLabel}
-      showEffortBars={settings.composerEffortBars && composerFooterControlsPlan.showEffortBars}
+      // A bot chat's header keeps the effort as a word only.
+      showEffortBars={
+        settings.composerEffortBars &&
+        composerFooterControlsPlan.showEffortBars &&
+        !composerStatusInBar
+      }
       showEffortLabel={settings.composerEffortLabel}
       fastModeNotice={composerFastModeNotice}
       effortControl={settings.composerEffortSlider ? "slider" : "menu"}

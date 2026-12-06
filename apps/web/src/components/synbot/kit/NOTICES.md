@@ -42,8 +42,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## HoloBot
-
-The dithered backdrop (`Backdrop.tsx`, `dither.ts`) is HoloBot's own, generated in code (HoloBot's
-`packages/ui/src/dither.ts`), ported to SynBot at the owner's request.

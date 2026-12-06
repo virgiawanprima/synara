@@ -94,22 +94,35 @@
 .hb .thread-controls {
   display: flex;
   align-items: center;
-  gap: var(--hb-gap-xs);
   min-width: 0;
   max-width: 100%;
-  height: var(--hb-control-sm);
-  padding: 0 2px 0 6px;
+  height: 24px;
+  padding: 0 1px;
   box-sizing: border-box;
   border-radius: var(--hb-pill);
   background: color-mix(in srgb, var(--foreground) 5%, transparent);
-  font-size: var(--hb-text-sm);
 }
 .hb .thread-controls [data-chat-composer-status-row] {
-  gap: 2px;
+  gap: 0;
+}
+/* Its two controls at the capsule's height: small text, small icons, no chevrons. */
+.hb .thread-controls button {
+  height: 22px;
+  min-height: 0;
+  padding-inline: 8px;
+  border-radius: var(--hb-pill);
+  font-size: var(--hb-text-xs);
+  gap: 5px;
+}
+.hb .thread-controls button svg {
+  width: 12px;
+  height: 12px;
+}
+.hb .thread-controls button [data-slot="chevron"] {
+  display: none;
 }
 .hb .thread-controls [data-chat-composer-status-row] > :last-child {
   position: relative;
-  padding-left: 4px;
 }
 .hb .thread-controls [data-chat-composer-status-row] > :last-child::before {
   content: "";
@@ -117,14 +130,9 @@
   left: 0;
   top: 50%;
   width: 1px;
-  height: 12px;
+  height: 10px;
   translate: 0 -50%;
   background: var(--hb-border);
-}
-/* The model's effort label keeps only its own width here (the composer sizes it to the widest
-   effort), so the effort bars sit right after it. */
-.hb .thread-controls [data-label] {
-  display: none;
 }
 .hb .thread-controls:empty {
   display: none;
@@ -181,7 +189,7 @@
   width: 100%;
   max-width: calc(var(--thread-column) - 2 * var(--hb-gutter));
 }
-/* Synara's alerts are tinted glass; over the dither they get the page's ground under the tint. */
+/* Synara's alerts are tinted glass; over the rows they get the page's ground under the tint. */
 .hb .thread-banner [data-slot="alert"],
 .hb .failure-row [data-slot="alert"] {
   background:

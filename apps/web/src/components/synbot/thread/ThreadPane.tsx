@@ -27,7 +27,6 @@ import { SidebarTrigger } from "../../ui/sidebar";
 import { BotFace, botMood } from "../BotFace";
 import { useBotEditor } from "../editor/botEditorStore";
 import { SendRing, Strip } from "../kit/controls";
-import { Backdrop } from "../kit/Backdrop";
 import { useEmbeddedChatPanels, useOpenThreadLink } from "./chatLinks";
 import { MessageList } from "./MessageList";
 import type { TranscriptEdges } from "./Transcript";
@@ -123,7 +122,6 @@ export function ThreadPane({
       data-under-top={edges.top || undefined}
       data-under-bottom={edges.bottom || undefined}
     >
-      <Backdrop />
       <div className="thread-pane__top" ref={top}>
         <TopBar bot={bot} answering={answering} controlsRef={setControls} />
         <div className="thread-pane__banner" ref={setBannerTarget} />
