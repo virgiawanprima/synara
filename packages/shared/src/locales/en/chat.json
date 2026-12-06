@@ -1138,5 +1138,7 @@
   "delegatedThreadStatus_running": "Running",
   "delegatedThreadStatus_failed": "Failed",
   "delegatedThreadStatus_stopped": "Stopped",
-  "delegatedThreadStatus_done": "Done"
+  "delegatedThreadStatus_done": "Done",
+  "replyingTo": "Replying to {{name}}",
+  "cancelReply": "Cancel reply"
 }

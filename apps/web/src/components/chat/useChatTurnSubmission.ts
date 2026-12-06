@@ -1,3 +1,4 @@
+import { withQuote } from "~/lib/replyQuote";
 import type { ThreadId } from "@synara/contracts";
 import { flushWorkspaceEditors } from "~/lib/workspaceEditorSession";
 import { resolveComputerInvocationMode } from "@synara/shared/computerInvocation";
@@ -87,6 +88,7 @@ export function useChatTurnSubmission({
   isConnecting,
   sendPreflightInFlightRef,
   sendInFlightRef,
+  composerReplyQuoteRef,
   showPlanFollowUpPrompt,
   activeProposedPlan,
   hasQueueableLiveTurn,
@@ -396,6 +398,9 @@ export function useChatTurnSubmission({
         queuedChatTurn === null ? (composerEditorRef.current?.readSnapshot() ?? null) : null;
       let promptForSend =
         queuedChatTurn?.prompt ?? liveComposerSnapshot?.value ?? promptRef.current;
+      // A reply quotes its message before the words (queued with them when a turn runs).
+      const replyQuote = queuedChatTurn === null ? (composerReplyQuoteRef?.current ?? null) : null;
+      if (replyQuote && promptForSend.trim()) promptForSend = withQuote(promptForSend, replyQuote);
       if (queuedChatTurn === null) {
         // Read the live editor snapshot, not an earlier React render. A queued
         // command already froze its mode and generation and must not be inferred again.
@@ -1043,6 +1048,7 @@ export function useChatTurnSubmission({
       isConnecting,
       sendPreflightInFlightRef,
       sendInFlightRef,
+      composerReplyQuoteRef,
       turnDispatchSettings,
       computerControlChangeSequence,
       showPlanFollowUpPrompt,

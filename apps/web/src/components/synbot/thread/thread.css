@@ -1434,3 +1434,117 @@
     animation: none;
   }
 }
+
+/* The user's side of a turn: Reply beside the bubble on hover, the bot's emoji under it. */
+.hb .user-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  max-width: var(--hb-bubble-max);
+}
+.hb .bot--mine {
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+/* A reply's quote at the top of the bubble: who wrote the message and its first lines, on a
+   lighter band of the bubble's own color. */
+.hb .bubble__quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
+  margin: 1px 0 6px;
+  padding: 5px 9px 6px;
+  border: 0;
+  border-left: 2px solid currentColor;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms var(--hb-ease-out);
+}
+.hb .bubble__quote:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.hb .bubble__quote:disabled {
+  cursor: default;
+}
+.hb .bubble__quote-who {
+  font-weight: var(--hb-weight-semibold);
+}
+.hb .bubble__quote-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  opacity: 0.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Emoji on a message: small chips tucked under the bubble's corner. */
+.hb .reactions {
+  display: flex;
+  gap: 3px;
+  margin-top: -6px;
+  padding: 0 10px;
+  position: relative;
+  z-index: 1;
+}
+.hb .reaction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: var(--hb-pill);
+  background: var(--hb-bg);
+  box-shadow:
+    0 0 0 1.5px var(--hb-bg),
+    inset 0 0 0 1px var(--hb-border);
+  font-size: var(--hb-text-md);
+  line-height: 1;
+  animation: hb-pop 320ms var(--hb-ease-out) both;
+}
+@keyframes hb-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* The message a quote was clicked from, brought into view: a brief glow. */
+.hb .row--flash .bubble {
+  animation: hb-flash 900ms var(--hb-ease-out);
+}
+@keyframes hb-flash {
+  0%,
+  30% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--hb-focus, var(--ring)) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb .reaction,
+  .hb .row--flash .bubble {
+    animation: none;
+  }
+}

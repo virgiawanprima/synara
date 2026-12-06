@@ -20,6 +20,8 @@ import { createPortal } from "react-dom";
 
 import { useAppSettings } from "~/appSettings";
 import { useTranslation } from "~/i18n";
+import { ReplyIcon } from "~/lib/icons";
+import { quoteOf } from "~/lib/replyQuote";
 import { getAppTypographyScale } from "~/lib/appTypography";
 import type { BotThreadRow } from "~/synbot/botThread.logic";
 import type { WorkLogEntry } from "~/workLog";
@@ -30,6 +32,8 @@ import { BotFace } from "../BotFace";
 import { Text } from "../kit/controls";
 import { useOpenTask } from "../synbotNav";
 import { bubbleInk } from "./bubbleInk";
+import { messageExtras, type ReplyView } from "./messageExtras";
+import { replyTo } from "./replyStore";
 import { ChatText } from "./ChatText";
 import { ApprovalCard, QuestionCard } from "./PendingCards";
 import type { BatonStart } from "./BatonCard";
@@ -42,6 +46,10 @@ import {
   buildExpandedImagePreview,
   type ExpandedImagePreview,
 } from "../../chat/ExpandedImagePreview";
+import {
+  MESSAGE_ACTION_ICON_CLASS_NAME,
+  MessageActionButton,
+} from "../../chat/MessageActionButton";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
 import {
   renderWorkEntryIcon,
@@ -69,10 +77,15 @@ function imagesOf(message: ChatMessage): readonly ImageAttachment[] {
 function UserBubble({
   message,
   tint,
+  reply,
+  quoteWho,
   onExpandImage,
 }: {
   readonly message: ChatMessage;
   readonly tint: string | null;
+  /** The message it replies to, drawn as a quote at its top. */
+  readonly reply: ReplyView | null;
+  readonly quoteWho: string | null;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
 }) {
   const { t } = useTranslation();
@@ -87,20 +100,22 @@ function UserBubble({
     : undefined;
   // thread.css sets the bubble's text at the chat size on the bubbles' compact leading.
   const lineHeightPx = getAppTypographyScale(settings.chatFontSizePx).chatPx * 1.38;
-  const bubble = message.text.trim() ? (
+  const words = reply?.body ?? message.text;
+  const bubble = words.trim() ? (
     <div
       className={tint ? "bubble bubble--user bubble--tinted" : "bubble bubble--user"}
       style={style}
     >
+      {reply ? <ReplyQuote reply={reply} who={quoteWho} /> : null}
       {/* A long message folds to twelve lines with Show more, as in every Synara chat. */}
       <UserMessageCollapsibleText
-        text={message.text}
+        text={words}
         expanded={expanded}
         lineHeightPx={lineHeightPx}
         toggleClassName="bubble__more"
         onToggle={() => setExpanded((value) => !value)}
       >
-        <ChatText text={message.text} tone="user" />
+        <ChatText text={words} tone="user" />
       </UserMessageCollapsibleText>
     </div>
   ) : null;
@@ -129,6 +144,83 @@ function UserBubble({
   );
 }
 
+/** The message a reply answers, at the top of its bubble: who wrote it and its first lines; a
+ * click brings it into view (it flashes). */
+function ReplyQuote({ reply, who }: { readonly reply: ReplyView; readonly who: string | null }) {
+  const { t } = useTranslation();
+  const show = () => {
+    if (!reply.targetId) return;
+    const target = document.querySelector<HTMLElement>(
+      `[data-message="${CSS.escape(reply.targetId)}"]`,
+    );
+    if (!target) return;
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.classList.remove("row--flash");
+    void target.offsetWidth;
+    target.classList.add("row--flash");
+  };
+  return (
+    <button
+      type="button"
+      className="bubble__quote"
+      disabled={!reply.targetId}
+      onClick={show}
+      aria-label={t("synbot:showQuoted")}
+    >
+      {who ? <span className="bubble__quote-who">{who}</span> : null}
+      <span className="bubble__quote-text">{reply.quote}</span>
+    </button>
+  );
+}
+
+/** Reply: the composer's next message answers this one (it quotes it). */
+function ReplyButton({
+  thread,
+  messageId,
+  who,
+  words,
+}: {
+  readonly thread: BotThread["threadId"];
+  readonly messageId: string;
+  readonly who: string;
+  readonly words: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <MessageActionButton
+      label={t("synbot:reply")}
+      tooltip={t("synbot:reply")}
+      onClick={() => {
+        replyTo(thread, { messageId, who, quote: quoteOf(words) });
+        focusComposer();
+      }}
+    >
+      <ReplyIcon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
+    </MessageActionButton>
+  );
+}
+
+/** Puts the caret in the chat's composer (after Reply). */
+function focusComposer() {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>("[data-chat-composer-surface] [contenteditable]")?.focus();
+  });
+}
+
+/** Emoji on a message, under its bubble on its own side. */
+function Reactions({ emoji, mine }: { readonly emoji: readonly string[]; readonly mine: boolean }) {
+  if (emoji.length === 0) return null;
+  return (
+    <div className={mine ? "reactions reactions--user" : "reactions"}>
+      {emoji.map((one, index) => (
+        <span key={`${one}:${index}`} className="reaction">
+          {one}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** What a failed turn's row can do: Continue the latest one, change the model first. */
 interface Recovery {
   readonly recoverableTurnId: TurnId | null;
@@ -144,6 +236,8 @@ const Row = memo(function Row({
   tint,
   start,
   recovery,
+  reply,
+  botReactions,
   onExpandImage,
 }: {
   readonly row: BotThreadRow;
@@ -152,6 +246,10 @@ const Row = memo(function Row({
   readonly tint: string | null;
   readonly start: BatonStart | null;
   readonly recovery: Recovery;
+  /** A user message that replies (the quote at its top). */
+  readonly reply: ReplyView | null;
+  /** The bot's emoji on a user message. */
+  readonly botReactions: readonly string[] | null;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
 }) {
   const { t } = useTranslation();
@@ -237,9 +335,33 @@ const Row = memo(function Row({
     case "message": {
       const spacing = row.groupStart ? "row row--group" : "row";
       if (row.message.role === "user") {
+        const words = reply?.body ?? row.message.text;
+        const quoteWho =
+          reply?.fromUser === true ? t("synbot:you") : reply?.fromUser === false ? bot.name : null;
         return (
           <div className={`${spacing} row--user`} data-message={row.message.id}>
-            <UserBubble message={row.message} tint={tint} onExpandImage={onExpandImage} />
+            <div className="user-turn">
+              <div className="bot bot--reply bot--mine">
+                {words.trim() ? (
+                  <div className="bot__actions">
+                    <ReplyButton
+                      thread={thread}
+                      messageId={row.message.id}
+                      who={t("synbot:yourself")}
+                      words={words}
+                    />
+                  </div>
+                ) : null}
+                <UserBubble
+                  message={row.message}
+                  tint={tint}
+                  reply={reply}
+                  quoteWho={quoteWho}
+                  onExpandImage={onExpandImage}
+                />
+              </div>
+              <Reactions emoji={botReactions ?? []} mine />
+            </div>
           </div>
         );
       }
@@ -256,6 +378,12 @@ const Row = memo(function Row({
             </div>
             {settled ? (
               <div className="bot__actions">
+                <ReplyButton
+                  thread={thread}
+                  messageId={row.message.id}
+                  who={bot.name}
+                  words={row.message.text}
+                />
                 <MessageCopyButton text={row.message.text} />
               </div>
             ) : null}
@@ -370,6 +498,7 @@ export function MessageList({
   const approval = slot.pendingApprovals[0] ?? null;
   const asking = slot.pendingUserInput.input !== null;
   const { starts, mergedCardKeys } = useMemo(() => threadShape(rows, threadId), [rows, threadId]);
+  const extras = useMemo(() => messageExtras(rows), [rows]);
   const { recoverableTurnId, turnRecoveryDisabled, onContinueFailedTurn, onChangeRecoveryModel } =
     slot;
   const recovery = useMemo<Recovery>(
@@ -424,7 +553,8 @@ export function MessageList({
           )
         ) : null}
         {rows.map((row) => {
-          if (mergedCardKeys.has(row.key)) return null;
+          if (mergedCardKeys.has(row.key) || extras.reactionRowKeys.has(row.key)) return null;
+          const messageId = row.kind === "message" ? row.message.id : null;
           const start = row.kind === "from" ? (starts.get(row.delegationId) ?? null) : null;
           const drawn = (
             <Row
@@ -435,6 +565,8 @@ export function MessageList({
               tint={tint}
               start={start}
               recovery={recovery}
+              reply={messageId ? (extras.replies.get(messageId) ?? null) : null}
+              botReactions={messageId ? (extras.botReactions.get(messageId) ?? null) : null}
               onExpandImage={slot.onExpandImage}
             />
           );

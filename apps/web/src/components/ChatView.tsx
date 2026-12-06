@@ -1,3 +1,4 @@
+import { ComposerReplyNote, type ComposerReply } from "./chat/ComposerReplyNote";
 import { CanvasSelectionCard, useCanvasSelectionCard } from "./canvas/CanvasSelectionChip";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
@@ -658,6 +659,9 @@ interface ChatViewProps {
   composerStatusTarget?: HTMLElement | null;
   /** Drawn inside the composer's Send button under its icon (a bot chat's liquid-metal ring). */
   composerSendUnderlay?: ReactNode;
+  /** The message the next send replies to (a bot chat's Reply): shown above the composer and
+   * quoted before the words; cleared once they are sent. */
+  composerReply?: ComposerReply | null;
   /**
    * Enables the ambient computer preview rail for this chat: when provided,
    * a live computer session renders below the Environment card and the chat
@@ -703,6 +707,7 @@ export default function ChatView({
   composerPlaceholder,
   composerStatusTarget: composerStatusTargetProp,
   composerSendUnderlay,
+  composerReply,
 }: ChatViewProps) {
   const { t } = useTranslation();
 
@@ -4826,8 +4831,13 @@ export default function ChatView({
     },
   );
 
+  const composerReplyQuoteRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    composerReplyQuoteRef.current = composerReply?.quote ?? null;
+  }, [composerReply]);
   const { onSend: submitComposerTurn } = useChatTurnSubmission({
     threadId,
+    composerReplyQuoteRef,
     hasLiveTurn,
     canSendWithProviderHandoff,
     prepareProviderHandoffForSend,
@@ -5100,10 +5110,13 @@ export default function ChatView({
       if (accepted && switchKeyForSend !== null && args[2] === undefined) {
         setSubmittedClaudeSwitchKey(switchKeyForSend);
       }
+      // The reply went out with these words.
+      if (accepted && args[2] === undefined) composerReply?.onClear();
       return accepted;
     },
     [
       claudeSwitchKey,
+      composerReply,
       isNativeSubagentMessagingUnavailable,
       onResumeTurn,
       showComposerResume,
@@ -6656,6 +6669,11 @@ export default function ChatView({
             {settledThreadBranchMismatch ? (
               <div className="pb-2">
                 <ComposerBranchMismatchBanner {...settledThreadBranchMismatch} />
+              </div>
+            ) : null}
+            {composerReply ? (
+              <div className="pb-2">
+                <ComposerReplyNote reply={composerReply} />
               </div>
             ) : null}
             {/* Pending approvals and AskUserQuestion prompts both render as a detached

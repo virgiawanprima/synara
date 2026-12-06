@@ -148,6 +148,7 @@ export function DeferredChatView(props: {
   composerPlaceholder?: string;
   composerStatusTarget?: HTMLElement | null;
   composerSendUnderlay?: ReactNode;
+  composerReply?: ComponentProps<typeof ChatView>["composerReply"];
   onMounted?: () => void;
 }) {
   const onMounted = props.onMounted ?? noopChatSurfaceAction;
@@ -203,6 +204,7 @@ export function DeferredChatView(props: {
         ? { composerStatusTarget: props.composerStatusTarget }
         : {})}
       {...(props.composerSendUnderlay ? { composerSendUnderlay: props.composerSendUnderlay } : {})}
+      {...(props.composerReply ? { composerReply: props.composerReply } : {})}
     />
   );
 }

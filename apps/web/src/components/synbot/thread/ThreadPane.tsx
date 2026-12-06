@@ -16,7 +16,7 @@
 // Exports: ThreadPane
 
 import type { Bot, ThreadId } from "@synara/contracts";
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { useTranslation } from "~/i18n";
 import type { SplitViewPanePanelState } from "~/splitViewStore";
@@ -29,6 +29,7 @@ import { useBotEditor } from "../editor/botEditorStore";
 import { SendRing, Strip } from "../kit/controls";
 import { useEmbeddedChatPanels, useOpenThreadLink } from "./chatLinks";
 import { MessageList } from "./MessageList";
+import { replyTo, useBotReplies } from "./replyStore";
 import type { TranscriptEdges } from "./Transcript";
 import { useBotAnswering } from "./useBotThread";
 import "./thread.css";
@@ -108,6 +109,19 @@ export function ThreadPane({
   const [bannerTarget, setBannerTarget] = useState<HTMLDivElement | null>(null);
   const { openTurnDiff, openBrowserUrl } = useEmbeddedChatPanels(bot.threadId);
   const openThreadLink = useOpenThreadLink();
+  const reply = useBotReplies((state) => state.byThread[bot.threadId] ?? null);
+  const composerReply = useMemo(
+    () =>
+      reply
+        ? {
+            who: reply.who,
+            quote: reply.quote,
+            tint: bot.mascot.color,
+            onClear: () => replyTo(bot.threadId, null),
+          }
+        : null,
+    [reply, bot.mascot.color, bot.threadId],
+  );
   // ChatView draws the composer (Synara's own) and hands its transcript's place to the rows.
   const renderTranscript = useCallback(
     (slot: ChatTranscriptSlotInput) => (
@@ -146,6 +160,7 @@ export function ThreadPane({
           composerPlaceholder={t("synbot:placeholder", { name: bot.name })}
           composerStatusTarget={controls}
           composerSendUnderlay={<SendRing moving={answering} />}
+          composerReply={composerReply}
         />
       </div>
     </section>

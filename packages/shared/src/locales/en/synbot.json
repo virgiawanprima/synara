@@ -144,5 +144,9 @@
   "proofLoading": "Checking the pull request…",
   "proofUnavailable": "Could not check the pull request",
   "proofMergeConfirmTitle": "Merge PR #{{number}}?",
-  "proofMergeConfirmBody": "It merges into {{base}} on GitHub. This cannot be undone from here."
+  "proofMergeConfirmBody": "It merges into {{base}} on GitHub. This cannot be undone from here.",
+  "reply": "Reply",
+  "you": "You",
+  "yourself": "yourself",
+  "showQuoted": "Show the message this replies to"
 }
