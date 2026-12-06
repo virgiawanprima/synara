@@ -14,12 +14,12 @@
 
 import type { BotMergeProof, HubWorkState, ThreadId } from "@synara/contracts";
 import { useEffect, useRef, useState } from "react";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { useTranslation } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
 import { errorCodeOf } from "~/synbot/synbotStore";
 
+import { describeSynbotError, toastSynbotError } from "../synbotErrors";
 import { toastManager } from "../../ui/toast";
 import { AlertDialog } from "../kit/Dialog";
 import { CapsuleButton, Chip } from "../kit/controls";
@@ -39,11 +39,9 @@ type Check = { readonly tone: "good" | "bad" | "attention" | "muted"; readonly t
 const PENDING_POLL_MS = 20_000;
 const PENDING_POLLS = 15;
 
-const messageOf = (error: unknown) => describeErrorMessage(error, String(error));
-
 /** The server's "no pull request yet" (bots.mergeProof fails with code `invalid`). */
 function isNoPullRequest(error: unknown): boolean {
-  return errorCodeOf(error) === "invalid" || /no pull request/i.test(messageOf(error));
+  return errorCodeOf(error) === "invalid" || /no pull request/i.test(describeSynbotError(error));
 }
 
 const MARK: Record<Check["tone"], { readonly shape: MarkShape; readonly tone: MarkTone }> = {
@@ -147,7 +145,9 @@ export function ProofCard({
       .catch((error: unknown) => {
         if (latestRead.current !== read) return;
         setState(
-          isNoPullRequest(error) ? { kind: "none" } : { kind: "error", message: messageOf(error) },
+          isNoPullRequest(error)
+            ? { kind: "none" }
+            : { kind: "error", message: describeSynbotError(error) },
         );
       })
       .finally(() => {
@@ -215,13 +215,7 @@ export function ProofCard({
                 : (result.message ?? t("synbot:proof_refused")),
         });
       })
-      .catch((error: unknown) =>
-        toastManager.add({
-          type: "error",
-          title: t("synbot:proof_mergeFailed"),
-          description: messageOf(error),
-        }),
-      )
+      .catch((error: unknown) => toastSynbotError(t("synbot:proof_mergeFailed"), error))
       .finally(() => {
         setBusy(null);
         setConfirming(false);
@@ -235,13 +229,7 @@ export function ProofCard({
     void api.bots
       .updateBranch({ threadId })
       .then((next) => setState({ kind: "ready", proof: next }))
-      .catch((error: unknown) =>
-        toastManager.add({
-          type: "error",
-          title: t("synbot:proof_updateFailed"),
-          description: messageOf(error),
-        }),
-      )
+      .catch((error: unknown) => toastSynbotError(t("synbot:proof_updateFailed"), error))
       .finally(() => setBusy(null));
   };
 

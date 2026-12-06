@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AppState } from "../storeState";
 import type { ChatMessage } from "../types";
-import { latestBotPreview, listTime } from "./botPreview.logic";
+import { latestBotPreview } from "./botPreview.logic";
 
 const thread = ThreadId.makeUnsafe("bot-thread");
 
@@ -70,14 +70,5 @@ describe("latestBotPreview", () => {
 
   it("is null when the thread is not loaded", () => {
     expect(latestBotPreview({} as AppState, thread)).toBeNull();
-  });
-});
-
-describe("listTime", () => {
-  const now = new Date(2026, 10, 5, 18, 0).getTime();
-  it("shows the time today, the weekday this week, else the date", () => {
-    expect(listTime(new Date(2026, 10, 5, 9, 5).toISOString(), now, "en-US", false)).toBe("09:05");
-    expect(listTime(new Date(2026, 10, 2, 9, 5).toISOString(), now, "en-US", false)).toBe("Mon");
-    expect(listTime(new Date(2026, 9, 26, 9, 5).toISOString(), now, "en-US", false)).toBe("Oct 26");
   });
 });

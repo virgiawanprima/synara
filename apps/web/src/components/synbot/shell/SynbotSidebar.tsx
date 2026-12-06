@@ -32,13 +32,10 @@ import {
   type RefObject,
 } from "react";
 
-import { describeErrorMessage } from "@synara/shared/errorMessages";
-
 import { toastManager } from "~/components/ui/toast";
 import { useTranslation } from "~/i18n";
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
 import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
-import { openWorkspacePath } from "~/lib/hosts/workspaceCommands";
 import type { WorkspaceBotNotice } from "~/lib/hosts/workspaceFrame";
 import {
   readAvailableWorkspaceNavigation,
@@ -49,7 +46,7 @@ import { useStore } from "~/store";
 import { latestBotPreview } from "~/synbot/botPreview.logic";
 import {
   type SidebarBotEntry,
-  remoteBotPath,
+  openRemoteBot,
   remoteSelection,
   sidebarBotOrder,
 } from "~/synbot/remoteBots.logic";
@@ -70,6 +67,7 @@ import {
 } from "~/synbot/synbotState.logic";
 import { retrySynbotLoad, useSynbotStore } from "~/synbot/synbotStore";
 
+import { describeSynbotError } from "../synbotErrors";
 import { SidebarIconButton } from "../../SidebarIconButton";
 import { SidebarPanelTitle } from "../../SidebarPanelTitle";
 import { SidebarUnreadCompletionGlyph } from "../../SidebarStatusTrailingGlyph";
@@ -89,9 +87,11 @@ const SKELETON_ROWS = 3;
 
 type BotMenuAction = "open" | "edit" | "toggle-pin" | "toggle-unread" | "stop" | "remove";
 
+type MenuPoint = { readonly x: number; readonly y: number };
+
 /** Where a bot's menu opens: at the pointer, or under the control for the keyboard's menu key
  * (its event has no pointer position) and the "…" button. */
-function menuPoint(event: MouseEvent<HTMLElement>, below: boolean): { x: number; y: number } {
+function menuPoint(event: MouseEvent<HTMLElement>, below: boolean): MenuPoint {
   if (!below && (event.clientX !== 0 || event.clientY !== 0)) {
     return { x: event.clientX, y: event.clientY };
   }
@@ -116,7 +116,7 @@ interface BotMenuTarget {
 function useBotMenuFor() {
   const { t } = useTranslation();
   return useCallback(
-    (target: BotMenuTarget, at: { x: number; y: number }) => {
+    (target: BotMenuTarget, at: MenuPoint) => {
       const api = readNativeApi();
       if (!api) return;
       const { bot, unread } = target;
@@ -183,7 +183,7 @@ function useBotMenuFor() {
               return;
           }
         } catch (error) {
-          toastManager.add({ type: "error", title: describeErrorMessage(error, String(error)) });
+          toastManager.add({ type: "error", title: describeSynbotError(error) });
         }
       })();
     },
@@ -197,7 +197,7 @@ function useBotMenu() {
   const openEdit = useBotEditor((store) => store.openEdit);
   const showMenu = useBotMenuFor();
   return useCallback(
-    (bot: Bot, at: { x: number; y: number }) => {
+    (bot: Bot, at: MenuPoint) => {
       // Read marks only exist on a host that keeps them.
       const unread = useSynbotStore.getState().data.messageState
         ? isBotUnread(bot, latestBotReplyAt(useStore.getState(), bot.threadId))
@@ -231,14 +231,14 @@ function useRemoteBotMenu() {
   const { t } = useTranslation();
   const showMenu = useBotMenuFor();
   return useCallback(
-    (entry: RemoteBot, at: { x: number; y: number }) => {
+    (entry: RemoteBot, at: MenuPoint) => {
       const { bot, session } = entry;
       const actions = () => {
         const bots = readAvailableWorkspaceNavigation(session)?.bots;
         if (!bots) throw new Error(t("synbot:remoteUnavailable", { host: entry.host }));
         return bots;
       };
-      const openThere = () => openWorkspacePath(session, remoteBotPath(bot));
+      const openThere = () => openRemoteBot(entry);
       showMenu(
         {
           bot,
@@ -267,29 +267,50 @@ function useRemoteBotMenu() {
 }
 
 /** The row's or tile's "…": the same actions as a right-click, for touch and the keyboard. */
-function BotMoreButton<T extends Pick<Bot, "name">>({
-  bot,
+function BotMoreButton({
+  name,
   className,
   onOpen,
 }: {
-  readonly bot: T;
+  readonly name: string;
   readonly className: string;
-  readonly onOpen: (bot: T, at: { x: number; y: number }) => void;
+  readonly onOpen: (at: MenuPoint) => void;
 }) {
   const { t } = useTranslation();
   return (
     <SidebarIconButton
       icon={EllipsisIcon}
-      label={t("synbot:botActions", { name: bot.name })}
+      label={t("synbot:botActions", { name })}
       className={className}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        onOpen(bot, menuPoint(event, true));
+        onOpen(menuPoint(event, true));
       }}
     />
   );
 }
+
+/** A tile's or row's two ways into its bot's menu: a right-click (or the keyboard's menu key) on
+ * it, and its "…" button. */
+function menuTriggers(name: string, moreClassName: string, onMenu: (at: MenuPoint) => void) {
+  return {
+    onContextMenu: (event: MouseEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onMenu(menuPoint(event, false));
+    },
+    more: <BotMoreButton name={name} className={moreClassName} onOpen={onMenu} />,
+  };
+}
+
+/** The dot beside a bot: amber while it waits for the user, blue while it works. */
+const statusTone = (status: Bot["status"]): DotTone =>
+  status === "waiting" ? "attention" : status === "working" ? "active" : "muted";
+
+/** A waiting bot's status line: what it last said, when it said something. */
+const waitingLine = (t: ReturnType<typeof useTranslation>["t"], preview: string | null) =>
+  preview ? t("synbot:waitingOnYouLine", { line: preview }) : t("synbot:status_waiting");
 
 /** A tile's look: the face (SynBot's with its star), the name, the dot, and the computer it is
  * on when that is another one. */
@@ -362,7 +383,7 @@ function Tile({
 }: {
   readonly bot: Bot;
   readonly selected: boolean;
-  readonly onMenu: (bot: Bot, at: { x: number; y: number }) => void;
+  readonly onMenu: (bot: Bot, at: MenuPoint) => void;
 }) {
   const openBot = useOpenBot();
   const unread = useBotUnread(bot);
@@ -372,12 +393,7 @@ function Tile({
       selected={selected}
       unread={unread}
       onOpen={() => openBot(bot)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onMenu(bot, menuPoint(event, false));
-      }}
-      more={<BotMoreButton bot={bot} className="tile__more" onOpen={onMenu} />}
+      {...menuTriggers(bot.name, "tile__more", (at) => onMenu(bot, at))}
     />
   );
 }
@@ -453,7 +469,7 @@ const BotRow = memo(function BotRow({
 }: {
   readonly bot: Bot;
   readonly selected: boolean;
-  readonly onMenu: (bot: Bot, at: { x: number; y: number }) => void;
+  readonly onMenu: (bot: Bot, at: MenuPoint) => void;
 }) {
   const { t } = useTranslation();
   const openBot = useOpenBot();
@@ -472,26 +488,17 @@ const BotRow = memo(function BotRow({
   const busy = bot.status === "working";
   const unread = useBotUnread(bot);
   const line = waiting || busy || !previewText ? statusLine(bot, tasks) : previewText;
-  const status = waiting
-    ? previewText
-      ? t("synbot:waitingOnYouLine", { line: previewText })
-      : t("synbot:status_waiting")
-    : line;
+  const status = waiting ? waitingLine(t, previewText) : line;
   return (
     <ConversationRow
       face={<BotFace bot={bot} size="row" mood={botMood(bot.status)} />}
       title={bot.name}
       status={status}
-      tone={waiting ? "attention" : busy ? "active" : "muted"}
+      tone={statusTone(bot.status)}
       unread={unread}
       selected={selected}
-      more={<BotMoreButton bot={bot} className="conversation__more" onOpen={onMenu} />}
       onSelect={() => openBot(bot)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onMenu(bot, menuPoint(event, false));
-      }}
+      {...menuTriggers(bot.name, "conversation__more", (at) => onMenu(bot, at))}
     />
   );
 });
@@ -604,7 +611,7 @@ function RemoteTile({
 }: {
   readonly entry: RemoteBot;
   readonly selected: boolean;
-  readonly onMenu: (entry: RemoteBot, at: { x: number; y: number }) => void;
+  readonly onMenu: (entry: RemoteBot, at: MenuPoint) => void;
 }) {
   return (
     <TileView
@@ -612,19 +619,8 @@ function RemoteTile({
       selected={selected}
       unread={entry.bot.unread}
       host={entry.host}
-      onOpen={() => openWorkspacePath(entry.session, remoteBotPath(entry.bot))}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onMenu(entry, menuPoint(event, false));
-      }}
-      more={
-        <BotMoreButton
-          bot={entry.bot}
-          className="tile__more"
-          onOpen={(_, at) => onMenu(entry, at)}
-        />
-      }
+      onOpen={() => openRemoteBot(entry)}
+      {...menuTriggers(entry.bot.name, "tile__more", (at) => onMenu(entry, at))}
     />
   );
 }
@@ -636,41 +632,27 @@ function RemoteBotRow({
 }: {
   readonly entry: RemoteBot;
   readonly selected: boolean;
-  readonly onMenu: (entry: RemoteBot, at: { x: number; y: number }) => void;
+  readonly onMenu: (entry: RemoteBot, at: MenuPoint) => void;
 }) {
   const { t } = useTranslation();
   const { bot } = entry;
-  const waiting = bot.status === "waiting";
-  const busy = bot.status === "working";
-  const status = waiting
-    ? bot.preview
-      ? t("synbot:waitingOnYouLine", { line: bot.preview })
-      : t("synbot:status_waiting")
-    : busy
-      ? t("synbot:isWorking", { name: bot.name })
-      : (bot.preview ?? bot.role);
+  const status =
+    bot.status === "waiting"
+      ? waitingLine(t, bot.preview)
+      : bot.status === "working"
+        ? t("synbot:isWorking", { name: bot.name })
+        : (bot.preview ?? bot.role);
   return (
     <ConversationRow
       face={<BotFace bot={bot} size="row" mood={botMood(bot.status)} />}
       title={bot.name}
       host={entry.host}
       status={status}
-      tone={waiting ? "attention" : busy ? "active" : "muted"}
+      tone={statusTone(bot.status)}
       unread={bot.unread}
       selected={selected}
-      more={
-        <BotMoreButton
-          bot={bot}
-          className="conversation__more"
-          onOpen={(_, at) => onMenu(entry, at)}
-        />
-      }
-      onSelect={() => openWorkspacePath(entry.session, remoteBotPath(bot))}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onMenu(entry, menuPoint(event, false));
-      }}
+      onSelect={() => openRemoteBot(entry)}
+      {...menuTriggers(bot.name, "conversation__more", (at) => onMenu(entry, at))}
     />
   );
 }

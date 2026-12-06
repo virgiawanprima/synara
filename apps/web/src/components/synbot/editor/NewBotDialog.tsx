@@ -17,7 +17,6 @@ import {
   type Bot,
 } from "@synara/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { resolveSaveAttemptRequestId } from "~/components/chat/group/groupSettingsDialog.logic";
 import { useWorkspaceComputers } from "~/components/hosts/ComputerPicker";
@@ -28,6 +27,7 @@ import { CheckIcon, MonitorIcon, PlusIcon } from "~/lib/icons";
 import { readNativeApi } from "~/nativeApi";
 import { useSynbotStore } from "~/synbot/synbotStore";
 
+import { describeSynbotError } from "../synbotErrors";
 import { Dialog } from "../kit/Dialog";
 import { CapsuleButton, Dot } from "../kit/controls";
 import { BotMascot } from "../kit/Mascot";
@@ -134,7 +134,7 @@ export function NewBotDialog({
       openBot(created);
     } catch (cause) {
       failedAttemptRef.current = { requestId, fingerprint };
-      setError(describeErrorMessage(cause, String(cause)));
+      setError(describeSynbotError(cause));
       setSaving(false);
     }
   };

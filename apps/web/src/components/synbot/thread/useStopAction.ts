@@ -4,12 +4,11 @@
 // Layer: SynBot hooks
 // Exports: useStopAction
 
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 import { useState } from "react";
 
 import { useTranslation } from "~/i18n";
 
-import { toastManager } from "../../ui/toast";
+import { toastSynbotError } from "../synbotErrors";
 
 export function useStopAction() {
   const { t } = useTranslation();
@@ -20,13 +19,7 @@ export function useStopAction() {
     if (!pending) return;
     setStopping(true);
     void pending
-      .catch((error: unknown) =>
-        toastManager.add({
-          type: "error",
-          title: t("synbot:stopFailed"),
-          description: describeErrorMessage(error, String(error)),
-        }),
-      )
+      .catch((error: unknown) => toastSynbotError(t("synbot:stopFailed"), error))
       .finally(() => setStopping(false));
   };
   return { stopping, stop };

@@ -26,8 +26,8 @@ const providerName = (provider: ProviderKind) =>
   PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.kind === provider)?.displayName ?? provider;
 
 /** "Codex · gpt-6-luna": the engine and its model, for a pill or a capsule. */
-export function engineLabel(selection: ModelSelection, modelName?: string | null): string {
-  return `${providerName(selection.provider)} · ${modelName ?? selection.model}`;
+export function engineLabel(selection: ModelSelection): string {
+  return `${providerName(selection.provider)} · ${selection.model}`;
 }
 
 export function useEngineMenu({
@@ -116,7 +116,6 @@ export function useEngineMenu({
   return {
     items,
     setOpen,
-    label: engineLabel(selection, current?.name ?? null),
     modelName: current?.name ?? selection.model,
   };
 }

@@ -17,7 +17,6 @@ import {
   type BotRecapMode,
   type BotsUpdateSettingsInput,
 } from "@synara/contracts";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 import { useEffect, useState } from "react";
 
 import { useTranslation } from "~/i18n";
@@ -32,6 +31,7 @@ import {
   useSynbotStore,
 } from "~/synbot/synbotStore";
 
+import { toastSynbotError } from "../synbotErrors";
 import { SettingsSegmentedControl, SettingsSelectControl } from "../../settings/SettingControls";
 import {
   SettingsCard,
@@ -44,7 +44,6 @@ import {
 import { Button } from "../../ui/button";
 import { SelectItem } from "../../ui/select";
 import { Switch } from "../../ui/switch";
-import { toastManager } from "../../ui/toast";
 import { BotFace, botMood } from "../BotFace";
 import { BotSheetHost } from "../editor/BotSheet";
 import { useBotEditor } from "../editor/botEditorStore";
@@ -167,11 +166,7 @@ export function SynbotSettingsPanel() {
       const next = await api.bots.updateSettings(patch);
       useSynbotStore.getState().applyEvent({ type: "settings-updated", settings: next });
     } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: t("synbotEditor:settingsSaveFailed"),
-        description: describeErrorMessage(error, String(error)),
-      });
+      toastSynbotError(t("synbotEditor:settingsSaveFailed"), error);
     } finally {
       setPending((current) => new Set([...current].filter((key) => !keys.includes(key))));
     }

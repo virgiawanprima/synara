@@ -79,7 +79,7 @@ export function useBotThread(bot: Bot) {
   // Dots while it answers, also under words it already said when it went on working after them.
   const answering =
     running && !checkin && (!replyStreaming(rows) || workingAfterReply(entries, activeTurnId));
-  return { thread, threadId, rows, tasks, running, answering, step };
+  return { threadId, rows, answering, step };
 }
 
 export type BotThread = ReturnType<typeof useBotThread>;

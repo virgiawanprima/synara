@@ -3,7 +3,8 @@
 //          window shows a connected computer's SynBot page at
 //          `/remote?environment=<id>&path=/synbot?bot=<id>` (SynBot itself without `bot`).
 // Layer: SynBot logic
-// Exports: remoteSelection, remoteBotPath, sidebarBotOrder, openSidebarBot, SidebarBotEntry
+// Exports: remoteSelection, remoteBotPath, sidebarBotOrder, openRemoteBot, openSidebarBot,
+//          SidebarBotEntry
 
 import type { Bot } from "@synara/contracts";
 
@@ -73,11 +74,19 @@ export function sidebarBotOrder(
   };
 }
 
+/** Opens another computer's bot on that computer's SynBot page. */
+export function openRemoteBot(entry: {
+  readonly session: WorkspaceSession;
+  readonly bot: Pick<Bot, "id" | "kind">;
+}): void {
+  openWorkspacePath(entry.session, remoteBotPath(entry.bot));
+}
+
 /** Opens a listed bot: this computer's on its SynBot page, another's on that computer. */
 export function openSidebarBot(
   entry: SidebarBotEntry,
   openHere: (bot: Pick<Bot, "id" | "kind">) => void,
 ): void {
   if (entry.where === "here") openHere(entry.bot);
-  else openWorkspacePath(entry.session, remoteBotPath(entry.bot));
+  else openRemoteBot(entry);
 }

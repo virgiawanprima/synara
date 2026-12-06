@@ -2,10 +2,9 @@
 // Purpose: What a bot's sidebar row says under its name (HoloBot's botRow): the last word of its
 //          thread when the thread is loaded (no check-in, SILENT reply or report wake-up; a
 //          hand-off it received reads as its brief, never the internal prompt) as plain text,
-//          and when it was said, in the list's short form ("19:08" today, "Mon" this week,
-//          "26 Oct").
+//          and when it was said.
 // Layer: Web domain logic (pure)
-// Exports: BotPreview, latestBotPreview, listTime
+// Exports: BotPreview, latestBotPreview
 
 import {
   BOT_DELEGATION_MESSAGE_PREFIX,
@@ -57,30 +56,4 @@ export function latestBotPreview(
     return { text: text.slice(0, PREVIEW_MAX), at: message.createdAt };
   }
   return null;
-}
-
-const DAY_MS = 86_400_000;
-
-const midnight = (date: Date) =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-
-/** "19:08" on the day of `now`, else the weekday within a week, else "26 Oct". */
-export function listTime(
-  iso: string,
-  now: number,
-  locale: string | undefined,
-  hour12: boolean | undefined,
-): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const days = Math.round((midnight(new Date(now)) - midnight(date)) / DAY_MS);
-  if (days <= 0) {
-    return new Intl.DateTimeFormat(locale, {
-      hour: "numeric",
-      minute: "2-digit",
-      ...(hour12 === undefined ? {} : { hour12 }),
-    }).format(date);
-  }
-  if (days < 7) return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date);
 }

@@ -8,12 +8,11 @@
 
 import type { BotCard, ThreadId } from "@synara/contracts";
 import { useState } from "react";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { useTranslation } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
 
-import { toastManager } from "../../ui/toast";
+import { toastSynbotError } from "../synbotErrors";
 
 export function useCardAnswer(card: BotCard | null, threadId: ThreadId | null) {
   const { t } = useTranslation();
@@ -26,13 +25,7 @@ export function useCardAnswer(card: BotCard | null, threadId: ThreadId | null) {
     void api.bots
       .cardAction({ threadId, cardId: card.id, optionId })
       .then(() => setAnswered({ optionId, label }))
-      .catch((error: unknown) =>
-        toastManager.add({
-          type: "error",
-          title: t("synbot:answerFailed"),
-          description: describeErrorMessage(error, String(error)),
-        }),
-      )
+      .catch((error: unknown) => toastSynbotError(t("synbot:answerFailed"), error))
       .finally(() => setPending(null));
   };
   return { pending, answered, answer };

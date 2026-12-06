@@ -21,7 +21,6 @@ import {
 } from "@synara/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { resolveSaveAttemptRequestId } from "~/components/chat/group/groupSettingsDialog.logic";
 import { buildSettingsSkillGroups } from "~/components/settings/skillsSettingsModel";
@@ -34,6 +33,7 @@ import { useOpenBot } from "~/components/synbot/synbotNav";
 import { askToRemoveBot, useSynbotConfirm } from "~/synbot/synbotActions";
 import { useSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
 
+import { describeSynbotError } from "../synbotErrors";
 import { BotFace } from "../BotFace";
 import { Dialog } from "../kit/Dialog";
 import { CapsuleButton, Field, TextField } from "../kit/controls";
@@ -216,7 +216,7 @@ function BotSheet({
       onClose();
     } catch (cause) {
       failedAttemptRef.current = { requestId, fingerprint };
-      const text = describeErrorMessage(cause, String(cause));
+      const text = describeSynbotError(cause);
       setError(isBotConflictError(text) ? { kind: "conflict" } : { kind: "message", text });
       setSaving(false);
     }
