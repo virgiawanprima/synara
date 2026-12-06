@@ -59,6 +59,7 @@ import {
 import { useBotEditor, type BotEditorTarget } from "./botEditorStore";
 import { AutonomyField, BotFieldRows, EngineField, FoldersField, ProjectsField } from "./BotFields";
 import { BotTemplateChip } from "./BotTemplateChip";
+import { BotWatches } from "./BotWatches";
 import { MascotPicker } from "./MascotPicker";
 import { NewBotDialog } from "./NewBotDialog";
 import { useBotDefaultEngine } from "./useBotDefaultEngine";
@@ -509,6 +510,7 @@ function BotSheet({
                 </Field>
               ) : null}
             </div>
+            {bot ? <BotWatches threadId={bot.threadId} /> : null}
             {issue === "projects-required" ? (
               <p className="bot-sheet__error">{t("synbotEditor:projectsRequired")}</p>
             ) : null}

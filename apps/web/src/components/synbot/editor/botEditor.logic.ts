@@ -9,6 +9,7 @@
 //          rebaseBotEditorForm, isBotConflictError
 
 import type {
+  AutomationDefinition,
   Bot,
   BotAutonomy,
   BotMascot,
@@ -18,6 +19,7 @@ import type {
   BotsUpdateInput,
   ModelSelection,
   ProjectId,
+  ThreadId,
 } from "@synara/contracts";
 import { BOT_SCOPE_PATHS_MAX } from "@synara/contracts";
 import { BOT_CREW, BOT_TEMPLATES, mascotForIndex, type BotTemplate } from "@synara/shared/bots";
@@ -251,4 +253,20 @@ export function rebaseBotEditorForm(
 /** The server refuses a stale `expectedRevision` with "The bot changed. Reload and retry." */
 export function isBotConflictError(message: string): boolean {
   return /bot changed|reload and retry|revision|conflict/i.test(message);
+}
+
+/** Automations that write into this bot's chat, newest first. The hub's own project-event
+ * automation (how reports reach the bot) is wiring, not a watch, so it stays out. */
+export function botWatches(
+  definitions: ReadonlyArray<AutomationDefinition>,
+  threadId: ThreadId,
+): AutomationDefinition[] {
+  return definitions
+    .filter(
+      (definition) =>
+        definition.targetThreadId === threadId &&
+        definition.schedule.type !== "project-event" &&
+        definition.proposalState !== "dismissed",
+    )
+    .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));
 }

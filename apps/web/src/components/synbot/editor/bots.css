@@ -254,3 +254,6 @@
 .hb-dialog .bot-sheet {
   container-type: inline-size;
 }
+.hb .bot-sheet__grow {
+  flex: 1;
+}

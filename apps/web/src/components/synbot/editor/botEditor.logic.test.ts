@@ -1,4 +1,10 @@
-import { ProjectId, ThreadId, type Bot, type ModelSelection } from "@synara/contracts";
+import {
+  ProjectId,
+  ThreadId,
+  type AutomationDefinition,
+  type Bot,
+  type ModelSelection,
+} from "@synara/contracts";
 import { BOT_TEMPLATES } from "@synara/shared/bots";
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +17,7 @@ import {
   botEditorIssue,
   botScopeFromForm,
   botUpdateInput,
+  botWatches,
   crewCreateInputs,
   findBotTemplate,
   isBotConflictError,
@@ -222,5 +229,31 @@ describe("conflicts", () => {
       instructions: "New rules.",
       modelSelection: codex,
     });
+  });
+});
+
+describe("botWatches", () => {
+  const chat = ThreadId.makeUnsafe("bot-chat");
+  const watch = (
+    id: string,
+    targetThreadId: ThreadId | null,
+    createdAt: string,
+    proposalState: AutomationDefinition["proposalState"] = null,
+    schedule: { readonly type: string } = { type: "interval" },
+  ) =>
+    ({ id, targetThreadId, createdAt, proposalState, schedule }) as unknown as AutomationDefinition;
+
+  it("keeps the automations that write into the bot's chat, newest first", () => {
+    const older = watch("older", chat, "2026-01-01T00:00:00.000Z");
+    const newer = watch("newer", chat, "2026-02-01T00:00:00.000Z");
+    const elsewhere = watch("elsewhere", ThreadId.makeUnsafe("other"), "2026-03-01T00:00:00.000Z");
+    const standalone = watch("standalone", null, "2026-03-01T00:00:00.000Z");
+    const dismissed = watch("dismissed", chat, "2026-03-01T00:00:00.000Z", "dismissed");
+    const wiring = watch("events", chat, "2026-03-01T00:00:00.000Z", null, {
+      type: "project-event",
+    });
+    expect(
+      botWatches([older, elsewhere, newer, standalone, dismissed, wiring], chat).map((w) => w.id),
+    ).toEqual(["newer", "older"]);
   });
 });

@@ -127,6 +127,11 @@
   "taskEngine": "Task engine",
   "taskEngineDescription": "The model its tasks start on, each in its own worktree.",
   "unavailable": "SynBot isn't available on this computer.",
+  "watchPaused": "Paused",
+  "watchRemove": "Remove",
+  "watches": "Watches",
+  "watchesDescription": "Checks this bot runs on a schedule in its chat. Ask it to keep an eye on something to add one.",
+  "watchesEmpty": "No watches yet.",
   "workSection": "How bots work",
   "workSectionHint": "How bots act on chats, merges and the queue."
 }
