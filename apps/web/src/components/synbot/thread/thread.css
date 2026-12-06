@@ -22,7 +22,7 @@
   /* The rows share Synara's chat column with the composer under them; bubbles and cards grow
      with it, up to most of its width. */
   --thread-column: min(100cqw, calc(var(--app-chat-max-width, 46rem) + 2 * var(--hb-gutter)));
-  --hb-bubble-max: calc((var(--thread-column) - 2 * var(--hb-gutter)) * 0.85);
+  --hb-bubble-max: calc((var(--thread-column) - 2 * var(--hb-gutter)) * 0.74);
   /* Synara's own chat, not the kit's: the app's radius scale, 1px borders in its border color,
      the user message's surface and the chat text's relaxed leading (ChatMarkdown). */
   --hb-hairline: 1px;
@@ -32,8 +32,16 @@
   --hb-radius-lg: var(--radius-2xl);
   --hb-radius-xl: var(--radius-3xl);
   --hb-user-bubble: var(--app-user-message-background);
+  /* A tint over whatever is behind (a glass window included), so the bot's bubble always reads. */
+  --hb-bot-bubble: color-mix(in srgb, var(--foreground) 8%, transparent);
   --hb-on-user-bubble: var(--foreground);
-  --hb-line: calc(var(--hb-text-chat) * 1.625);
+  --hb-line: calc(var(--hb-text-chat) * 1.5);
+  /* Bubbles: a messaging app's compact leading and padding (a one-line bubble is ~34px tall). */
+  --hb-bubble-line: calc(var(--hb-text-chat) * 1.38);
+  --hb-bubble-pad: 7px;
+  --hb-bubble-pad-x: 12px;
+  /* One easing for everything that moves here: quick out, soft landing. */
+  --hb-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 .hb .thread-pane__top {
   position: absolute;
@@ -89,13 +97,29 @@
   gap: var(--hb-gap-xs);
   min-width: 0;
   max-width: 100%;
-  height: var(--hb-control);
-  padding: 0 var(--hb-gap-sm);
+  height: var(--hb-control-sm);
+  padding: 0 2px 0 6px;
   box-sizing: border-box;
-  border: var(--hb-hairline) solid var(--hb-border);
   border-radius: var(--hb-pill);
-  background: var(--hb-card);
-  box-shadow: var(--hb-shadow-float);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-size: var(--hb-text-sm);
+}
+.hb .thread-controls [data-chat-composer-status-row] {
+  gap: 2px;
+}
+.hb .thread-controls [data-chat-composer-status-row] > :last-child {
+  position: relative;
+  padding-left: 4px;
+}
+.hb .thread-controls [data-chat-composer-status-row] > :last-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 12px;
+  translate: 0 -50%;
+  background: var(--hb-border);
 }
 /* The model's effort label keeps only its own width here (the composer sizes it to the widest
    effort), so the effort bars sit right after it. */
@@ -121,9 +145,11 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--app-font-size-ui-lg, var(--hb-text-md));
+  font-size: var(--hb-text-md);
   font-weight: var(--hb-weight-semibold);
+  letter-spacing: -0.005em;
   cursor: pointer;
+  transition: background-color 150ms var(--hb-ease-out);
 }
 .hb .thread-pill:hover {
   background: var(--hb-card-hover);
@@ -266,9 +292,11 @@
 .hb .separator {
   display: flex;
   justify-content: center;
-  padding: var(--hb-gutter) 0 var(--hb-gap-sm);
+  padding: 18px 0 4px;
   font-size: var(--hb-text-xs);
   font-weight: var(--hb-weight-medium);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
   color: var(--hb-muted);
 }
 .hb .system-line {
@@ -293,12 +321,12 @@
 .hb .row {
   display: flex;
   /* Messages from the same side sit close; a new side starts a little further down. */
-  padding: calc(2 * var(--hb-gap-xs)) var(--thread-inline) 0;
+  padding: var(--hb-gap-xs) var(--thread-inline) 0;
   font-size: var(--hb-text-chat);
   line-height: var(--hb-line);
 }
 .hb .row--group {
-  padding-top: calc(var(--hb-gap) + var(--hb-gap-xs));
+  padding-top: 10px;
 }
 .hb .row--user {
   justify-content: flex-end;
@@ -308,15 +336,14 @@
 .hb .bubble {
   min-width: 0;
   max-width: var(--hb-bubble-max);
-  padding: calc(var(--hb-bubble-pad) + 2px) var(--hb-gutter);
-  border-radius: calc(var(--hb-line) / 2 + var(--hb-bubble-pad) + 2px);
+  padding: var(--hb-bubble-pad) var(--hb-bubble-pad-x);
+  border-radius: calc(var(--hb-bubble-line) / 2 + var(--hb-bubble-pad));
+  line-height: var(--hb-bubble-line);
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
 }
 .hb .bubble--user {
-  padding: var(--hb-bubble-pad) calc(var(--hb-gutter) + 2px);
-  border-radius: calc(var(--hb-line) / 2 + var(--hb-bubble-pad));
   background: var(--hb-user-bubble);
   color: var(--hb-on-user-bubble);
 }
@@ -913,16 +940,18 @@
   align-items: center;
   gap: 4px;
   align-self: flex-start;
-  padding: 12px 14px;
+  height: calc(var(--hb-bubble-line) + 2 * var(--hb-bubble-pad));
+  padding: 0 var(--hb-bubble-pad-x);
+  box-sizing: border-box;
   border-radius: var(--hb-pill);
   background: var(--hb-bot-bubble);
 }
 .hb .typing__dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: var(--hb-pill);
   background: var(--hb-muted);
-  animation: typing-dot 1.2s ease-in-out infinite;
+  animation: typing-dot 1.3s ease-in-out infinite;
 }
 .hb .typing__dot:nth-child(2) {
   animation-delay: 0.15s;
@@ -938,7 +967,7 @@
     opacity: 0.45;
   }
   30% {
-    transform: translateY(-4px);
+    transform: translateY(-3px);
     opacity: 1;
   }
 }
@@ -1362,5 +1391,38 @@
     flex-direction: column;
     align-items: stretch;
     gap: 1px;
+  }
+}
+
+/* A row that arrives while the chat is open (never its history): it rises from its own side,
+   as in a messaging app. Transform and opacity only. */
+.hb .arrive {
+  animation: hb-arrive 260ms var(--hb-ease-out) both;
+}
+.hb .arrive--user {
+  transform-origin: 100% 100%;
+}
+.hb .arrive--bot {
+  transform-origin: 0 100%;
+}
+@keyframes hb-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* The typing bubble fades in the same way, so the answer seems to grow out of it. */
+.hb .typing {
+  animation: hb-arrive 220ms var(--hb-ease-out) both;
+  transform-origin: 0 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb .arrive,
+  .hb .typing {
+    animation: none;
   }
 }

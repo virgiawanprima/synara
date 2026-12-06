@@ -85,8 +85,8 @@ function UserBubble({
         ["--bubble-ink" as string]: bubbleInk(tint),
       } as CSSProperties)
     : undefined;
-  // thread.css sets the bubble's text at the chat size on ChatMarkdown's relaxed leading.
-  const lineHeightPx = getAppTypographyScale(settings.chatFontSizePx).chatPx * 1.625;
+  // thread.css sets the bubble's text at the chat size on the bubbles' compact leading.
+  const lineHeightPx = getAppTypographyScale(settings.chatFontSizePx).chatPx * 1.38;
   const bubble = message.text.trim() ? (
     <div
       className={tint ? "bubble bubble--user bubble--tinted" : "bubble bubble--user"}
@@ -338,6 +338,19 @@ function newestUserMessageId(rows: readonly BotThreadRow[]): string | null {
   return null;
 }
 
+/** The rows already there once the thread has loaded: only rows that arrive later animate in, so
+ * opening a chat never replays its history. */
+function useArrivedRows(threadId: string, rows: readonly BotThreadRow[], hydrated: boolean) {
+  const [seen, setSeen] = useState<{
+    readonly threadId: string;
+    readonly keys: ReadonlySet<string>;
+  } | null>(null);
+  if (hydrated && seen?.threadId !== threadId) {
+    setSeen({ threadId, keys: new Set(rows.map((row) => row.key)) });
+  }
+  return (key: string) => seen !== null && seen.threadId === threadId && !seen.keys.has(key);
+}
+
 /** Drawn by ChatView in its transcript's place: the composer above them is Synara's own. */
 export function MessageList({
   bot,
@@ -369,6 +382,7 @@ export function MessageList({
     [recoverableTurnId, turnRecoveryDisabled, onContinueFailedTurn, onChangeRecoveryModel],
   );
   const hydrated = slot.threadDetailHydration === "ready";
+  const arrived = useArrivedRows(threadId, rows, hydrated);
   // A failed turn already drawn in the rows carries the error: no second banner for it.
   const errorInRows =
     slot.threadError !== null &&
@@ -412,7 +426,7 @@ export function MessageList({
         {rows.map((row) => {
           if (mergedCardKeys.has(row.key)) return null;
           const start = row.kind === "from" ? (starts.get(row.delegationId) ?? null) : null;
-          return (
+          const drawn = (
             <Row
               key={row.key}
               row={row}
@@ -423,6 +437,13 @@ export function MessageList({
               recovery={recovery}
               onExpandImage={slot.onExpandImage}
             />
+          );
+          if (!arrived(row.key)) return drawn;
+          const side = row.kind === "message" && row.message.role === "user" ? "user" : "bot";
+          return (
+            <div key={row.key} className={`arrive arrive--${side}`}>
+              {drawn}
+            </div>
           );
         })}
         {approval ? (
