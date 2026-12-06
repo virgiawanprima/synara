@@ -11,7 +11,7 @@
 //          first and last rows clear of them and fades only where it runs under them; the
 //          thread's error banner (Synara's own, drawn by the rows) sits under the strip.
 //          Diffs and browser links open in the thread's own view, thread links in the SynBot
-//          page.
+//          page. While open it keeps the bot's read mark current (useMarkBotReadWhileOpen).
 // Layer: SynBot thread UI
 // Exports: ThreadPane
 
@@ -27,6 +27,7 @@ import { SidebarTrigger } from "../../ui/sidebar";
 import { BotFace, botMood } from "../BotFace";
 import { useBotEditor } from "../editor/botEditorStore";
 import { SendRing, Strip } from "../kit/controls";
+import { useMarkBotReadWhileOpen } from "../useBotUnread";
 import { useEmbeddedChatPanels, useOpenThreadLink } from "./chatLinks";
 import { MessageList } from "./MessageList";
 import { replyTo, useBotReplies } from "./replyStore";
@@ -105,6 +106,7 @@ export function ThreadPane({
   useBarHeights(pane, top);
   const [edges, setEdges] = useState<TranscriptEdges>({ top: false, bottom: false });
   const answering = useBotAnswering(bot.threadId);
+  useMarkBotReadWhileOpen(bot);
   const [controls, setControls] = useState<HTMLDivElement | null>(null);
   const [bannerTarget, setBannerTarget] = useState<HTMLDivElement | null>(null);
   const { openTurnDiff, openBrowserUrl } = useEmbeddedChatPanels(bot.threadId);

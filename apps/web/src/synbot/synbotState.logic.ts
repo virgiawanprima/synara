@@ -2,7 +2,7 @@
 // Purpose: Pure SynBot client state: applies `bots.*` stream events to a snapshot and derives
 //          what the page shows (sidebar order, attention counts, a bot's tasks and delegations).
 // Layer: Web domain logic (no React, no I/O)
-// Exports: SynbotData, EMPTY_SYNBOT_DATA, applyBotStreamEvent, orderedBots, botNeedsYou,
+// Exports: SynbotData, EMPTY_SYNBOT_DATA, applyBotStreamEvent, reactionKey, orderedBots, botNeedsYou,
 //          synbotNeedsYouCount, synbotHasStoppableWork, tasksForBot, delegationsTouchingThread,
 //          delegationById, botById, selectedBot, botByThreadId, altoGrantRetry
 
@@ -28,6 +28,13 @@ export interface SynbotData {
   readonly settings: BotSettings;
   readonly delegations: readonly BotDelegation[];
   readonly tasks: readonly SynbotTask[];
+  /** The user's emoji per message, by `reactionKey`. */
+  readonly reactions: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The host keeps reactions and read marks (`bots.react`, `bots.markRead`). A host that
+   * predates them sends no `reactions` in its snapshot, and the client never calls them there.
+   */
+  readonly messageState: boolean;
 }
 
 export const EMPTY_SYNBOT_DATA: SynbotData = {
@@ -35,14 +42,28 @@ export const EMPTY_SYNBOT_DATA: SynbotData = {
   settings: DEFAULT_BOT_SETTINGS,
   delegations: [],
   tasks: [],
+  reactions: {},
+  messageState: false,
 };
 
+/** The key of a message's reactions in `SynbotData.reactions`. */
+export function reactionKey(threadId: string, messageId: string): string {
+  return `${threadId}:${messageId}`;
+}
+
 export function snapshotToData(snapshot: BotsSnapshot): SynbotData {
+  const reactions: Record<string, readonly string[]> = {};
+  for (const entry of snapshot.reactions ?? []) {
+    if (entry.emoji.length > 0)
+      reactions[reactionKey(entry.threadId, entry.messageId)] = entry.emoji;
+  }
   return {
     bots: snapshot.bots,
     settings: snapshot.settings,
     delegations: snapshot.delegations,
     tasks: snapshot.tasks,
+    reactions,
+    messageState: snapshot.reactions !== undefined,
   };
 }
 
@@ -88,6 +109,15 @@ export function applyBotStreamEvent(data: SynbotData, event: BotStreamEvent): Sy
           { botId: event.botId, task: event.task },
           (entry) => entry.task.id === event.task.id,
         ),
+      };
+    }
+    case "reactions-updated": {
+      const key = reactionKey(event.reactions.threadId, event.reactions.messageId);
+      const { [key]: _previous, ...rest } = data.reactions;
+      return {
+        ...data,
+        reactions:
+          event.reactions.emoji.length > 0 ? { ...rest, [key]: event.reactions.emoji } : rest,
       };
     }
   }

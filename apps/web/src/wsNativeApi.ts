@@ -1155,6 +1155,8 @@ export function createWsNativeApi(): NativeApi {
       updateBranch: (input) => executionRequest(WS_METHODS.botsUpdateBranch, input),
       applyLocal: (input) => executionRequest(WS_METHODS.botsApplyLocal, input),
       stopAll: (input) => executionRequest(WS_METHODS.botsStopAll, input ?? {}),
+      react: (input) => executionRequest(WS_METHODS.botsReact, input),
+      markRead: (input) => executionRequest(WS_METHODS.botsMarkRead, input),
       onEvent: (callback) => {
         if (!SYNBOT_ON) return () => undefined;
         return transport.subscribe(WS_CHANNELS.botsEvent, (message) => {

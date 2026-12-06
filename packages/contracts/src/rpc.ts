@@ -126,6 +126,9 @@ import {
   BotsSnapshot,
   BotsStopAllInput,
   BotsStopAllResult,
+  BotsReactInput,
+  BotsMarkReadInput,
+  BotMessageReactions,
   BotsSubscribeInput,
   BotsSuggestInput,
   BotsSuggestResult,
@@ -3159,6 +3162,16 @@ export const WsBotsStopAllRpc = Rpc.make(WS_METHODS.botsStopAll, {
   success: BotsStopAllResult,
   error: WsRpcError,
 });
+export const WsBotsReactRpc = Rpc.make(WS_METHODS.botsReact, {
+  payload: BotsReactInput,
+  success: BotMessageReactions,
+  error: WsRpcError,
+});
+export const WsBotsMarkReadRpc = Rpc.make(WS_METHODS.botsMarkRead, {
+  payload: BotsMarkReadInput,
+  success: Bot,
+  error: WsRpcError,
+});
 export const WsSubscribeBotsEventsRpc = Rpc.make(WS_METHODS.subscribeBotsEvents, {
   payload: BotsSubscribeInput,
   success: BotStreamEvent,
@@ -3181,5 +3194,7 @@ export const WsBotsRpcGroup = RpcGroup.make(
   WsBotsUpdateBranchRpc,
   WsBotsApplyLocalRpc,
   WsBotsStopAllRpc,
+  WsBotsReactRpc,
+  WsBotsMarkReadRpc,
   WsSubscribeBotsEventsRpc,
 );

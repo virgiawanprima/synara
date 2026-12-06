@@ -1601,3 +1601,112 @@ it.effect("a sibling still being dispatched is not taken for an abandoned one", 
     assert.include(reports[0]!.message.text, "Checked.");
   }).pipe(Effect.provide(makeLayer(world)));
 });
+
+it.effect("the user's reactions toggle on bot chat messages, capped per message", () => {
+  const world = makeWorld();
+  return Effect.gen(function* () {
+    yield* seed;
+    userTurn(world);
+    const bots = yield* BotService;
+    const key = { threadId: MAIN.threadId, messageId: "msg-user" };
+    const events = yield* bots
+      .streamEvents()
+      .pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
+    yield* Effect.yieldNow;
+
+    assert.deepStrictEqual(yield* bots.react({ ...key, emoji: "👍", on: true }), {
+      ...key,
+      emoji: ["👍"],
+    });
+    // Adding it again changes nothing; taking it back removes it.
+    assert.deepStrictEqual((yield* bots.react({ ...key, emoji: "👍", on: true })).emoji, ["👍"]);
+    yield* bots.react({ ...key, emoji: "🎉", on: true });
+    assert.deepStrictEqual((yield* bots.react({ ...key, emoji: "👍", on: false })).emoji, ["🎉"]);
+
+    const streamed = Array.from(yield* Fiber.join(events));
+    assert.strictEqual(streamed[0]?.type, "snapshot");
+    assert.deepStrictEqual(
+      streamed
+        .slice(1)
+        .map((event) => (event.type === "reactions-updated" ? event.reactions : null)),
+      [
+        { ...key, emoji: ["👍"] },
+        { ...key, emoji: ["👍", "🎉"] },
+      ],
+    );
+    assert.deepStrictEqual((yield* bots.snapshot()).reactions, [{ ...key, emoji: ["🎉"] }]);
+
+    // Text, a chat that is not a bot's, and a message the chat does not have are refused.
+    const notEmoji = yield* Effect.flip(bots.react({ ...key, emoji: "ok", on: true }));
+    assert.strictEqual(notEmoji.code, "invalid");
+    const notBot = yield* Effect.flip(
+      bots.react({
+        threadId: ThreadId.makeUnsafe("thread-other"),
+        messageId: "m",
+        emoji: "👍",
+        on: true,
+      }),
+    );
+    assert.strictEqual(notBot.code, "not-found");
+    const missing = yield* Effect.flip(
+      bots.react({ threadId: MAIN.threadId, messageId: "msg-gone", emoji: "👍", on: true }),
+    );
+    assert.strictEqual(missing.code, "not-found");
+
+    for (const emoji of ["😂", "❤️", "👎", "🚀", "👀", "✅", "🔥"]) {
+      yield* bots.react({ ...key, emoji, on: true });
+    }
+    const full = yield* Effect.flip(bots.react({ ...key, emoji: "🙏", on: true }));
+    assert.strictEqual(full.code, "limit");
+    assert.lengthOf((yield* bots.snapshot()).reactions?.[0]?.emoji ?? [], 8);
+  }).pipe(Effect.provide(makeLayer(world)));
+});
+
+it.effect("marking a bot read or unread is kept on the bot and published", () => {
+  const world = makeWorld();
+  return Effect.gen(function* () {
+    yield* seed;
+    const bots = yield* BotService;
+    const before = (yield* bots.snapshot()).bots.find((bot) => bot.id === FRONTEND.projectId);
+    assert.isUndefined(before?.readAt);
+    assert.isUndefined(before?.markedUnread);
+
+    const read = yield* bots.markRead({ botId: FRONTEND.projectId, unread: false });
+    assert.isString(read.readAt);
+    assert.strictEqual(read.markedUnread, false);
+    const unread = yield* bots.markRead({ botId: FRONTEND.projectId, unread: true });
+    assert.strictEqual(unread.markedUnread, true);
+    const listed = (yield* bots.snapshot()).bots.find((bot) => bot.id === FRONTEND.projectId);
+    assert.strictEqual(listed?.markedUnread, true);
+    assert.strictEqual(listed?.readAt, unread.readAt);
+    // Other bots keep no mark.
+    assert.isUndefined(
+      (yield* bots.snapshot()).bots.find((bot) => bot.id === QA.projectId)?.readAt,
+    );
+
+    const gone = yield* Effect.flip(
+      bots.markRead({ botId: ProjectId.makeUnsafe("bot-gone"), unread: false }),
+    );
+    assert.strictEqual(gone.code, "not-found");
+  }).pipe(Effect.provide(makeLayer(world)));
+});
+
+it.effect("removing a bot drops its chat's reactions and read mark", () => {
+  const world = makeWorld();
+  return Effect.gen(function* () {
+    yield* seed;
+    world.messages.get(FRONTEND.threadId)!.push({ id: "msg-frontend", role: "assistant" });
+    const bots = yield* BotService;
+    const repository = yield* BotRepository;
+    yield* bots.react({
+      threadId: FRONTEND.threadId,
+      messageId: "msg-frontend",
+      emoji: "🎉",
+      on: true,
+    });
+    yield* bots.markRead({ botId: FRONTEND.projectId, unread: true });
+    yield* bots.remove({ id: FRONTEND.projectId });
+    assert.deepStrictEqual(yield* repository.listReactions(), []);
+    assert.isNull(yield* repository.getReadMark(FRONTEND.projectId));
+  }).pipe(Effect.provide(makeLayer(world)));
+});

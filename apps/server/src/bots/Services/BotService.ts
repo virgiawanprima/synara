@@ -10,6 +10,7 @@ import type {
   BotDelegation,
   BotDraft,
   BotMergeProof,
+  BotMessageReactions,
   BotSettings,
   BotStreamEvent,
   BotsApplyLocalInput,
@@ -21,7 +22,9 @@ import type {
   BotsEnsureMainInput,
   BotsMergeInput,
   BotsMergeProofInput,
+  BotsMarkReadInput,
   BotsMergeResult,
+  BotsReactInput,
   BotsRemoveInput,
   BotsSnapshot,
   BotsStopAllInput,
@@ -97,6 +100,10 @@ export interface BotServiceShape {
   ) => Effect.Effect<BotsApplyLocalResult, BotServiceError>;
   /** Stops every bot, or with `botId` only that bot (its turn, tasks and the work handed to it). */
   readonly stopAll: (input?: BotsStopAllInput) => Effect.Effect<BotsStopAllResult, BotServiceError>;
+  /** Adds or takes back the user's emoji on a message of a bot chat; returns its reactions. */
+  readonly react: (input: BotsReactInput) => Effect.Effect<BotMessageReactions, BotServiceError>;
+  /** Marks a bot's chat read now, or unread with `unread`; returns the updated bot. */
+  readonly markRead: (input: BotsMarkReadInput) => Effect.Effect<Bot, BotServiceError>;
   readonly streamEvents: () => Stream.Stream<BotStreamEvent, BotServiceError>;
 
   // ── Gateway API (bot chats) ──────────────────────────────────────

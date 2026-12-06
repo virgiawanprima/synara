@@ -17,6 +17,7 @@ import {
   BOT_DELEGATION_MESSAGE_PREFIX,
   BOT_DELEGATION_TERMINAL_STATES,
   BOT_DELEGATIONS_PER_TURN,
+  BOT_MESSAGE_REACTIONS_MAX,
   BOT_REPORT_ACTIVITY_KIND,
   BOT_REPORT_MESSAGE_PREFIX,
   BotCard,
@@ -39,6 +40,7 @@ import {
   type BotDraft,
   type BotMascot,
   type BotMergeProof,
+  type BotMessageReactions,
   type BotReportNotice,
   type BotScope,
   type BotSettings,
@@ -82,6 +84,7 @@ import {
   BotRepository,
   type BotDelegationRecord,
   type BotProfileRecord,
+  type BotReactionRecord,
 } from "../../persistence/Services/BotRepository.ts";
 import { HubWorkRepository } from "../../persistence/Services/HubWorkRepository.ts";
 import { ProjectAgentRepository } from "../../persistence/Services/ProjectAgentRepository.ts";
@@ -101,6 +104,7 @@ import {
   type DelegationReportEntry,
 } from "../botPrompts.ts";
 import { rankBotProviders } from "../botEngines.ts";
+import { isReactionEmoji, toggleReaction } from "../botReactions.ts";
 import { evaluateDelegationSettlement } from "../delegationSettle.ts";
 import { evaluateMergeProof } from "../mergeProof.ts";
 import {
@@ -196,6 +200,23 @@ const toDelegation = (record: BotDelegationRecord): BotDelegation => ({
   startedAt: record.startedAt,
   settledAt: record.settledAt,
 });
+
+/** Reaction rows (sorted by thread, message, then time) as one entry per message. */
+const groupReactions = (records: readonly BotReactionRecord[]): BotMessageReactions[] => {
+  const grouped = new Map<string, { threadId: ThreadId; messageId: string; emoji: string[] }>();
+  for (const record of records) {
+    const key = `${record.threadId}\u0000${record.messageId}`;
+    const entry = grouped.get(key) ?? {
+      threadId: record.threadId,
+      messageId: record.messageId,
+      emoji: [],
+    };
+    // Two adds racing past the cap can store one too many; the wire never carries more.
+    if (entry.emoji.length < BOT_MESSAGE_REACTIONS_MAX) entry.emoji.push(record.emoji);
+    grouped.set(key, entry);
+  }
+  return [...grouped.values()];
+};
 
 const make = Effect.gen(function* () {
   const repository = yield* BotRepository;
@@ -313,6 +334,9 @@ const make = Effect.gen(function* () {
         .listActiveDelegations()
         .pipe(Effect.orElseSucceed(() => [] as BotDelegationRecord[]));
       const instructions = yield* readInstructions(profile.projectId);
+      const readMark = yield* repository
+        .getReadMark(profile.projectId)
+        .pipe(Effect.orElseSucceed(() => null));
       const taskModel = config.value.workerRouting?.modelSelection;
       const bot: Bot = {
         id: profile.projectId,
@@ -341,6 +365,7 @@ const make = Effect.gen(function* () {
         createdAt: profile.createdAt,
         updatedAt:
           profile.updatedAt > config.value.updatedAt ? profile.updatedAt : config.value.updatedAt,
+        ...(readMark ? { readAt: readMark.readAt, markedUnread: readMark.markedUnread } : {}),
       };
       return bot;
     });
@@ -924,7 +949,8 @@ const make = Effect.gen(function* () {
         return yield* Effect.fail(fail("SynBot cannot be removed.", "forbidden"));
       // Its hand-offs end with it: what it handed on stops, and work handed to it fails back to
       // the asker, who is told. Otherwise they stay open and hold their whole request's recap.
-      const name = (yield* loadBot(input.id))?.name ?? "The bot";
+      const removing = yield* loadBot(input.id);
+      const name = removing?.name ?? "The bot";
       yield* settleLock.withPermits(1)(
         Effect.gen(function* () {
           const open = (yield* repository
@@ -959,9 +985,18 @@ const make = Effect.gen(function* () {
           )
           .pipe(Effect.mapError(toServiceError("Could not remove the bot.")));
       }
+      const removedThreadId = removing?.threadId;
       yield* repository
         .deleteProfile(input.id)
         .pipe(Effect.mapError(toServiceError("Could not remove the bot.")));
+      // Its chat's reactions and read mark go with it; failing to drop them only leaves rows
+      // no bot refers to, which the snapshot already skips.
+      if (removedThreadId) {
+        yield* repository
+          .deleteReactionsForThread(removedThreadId)
+          .pipe(Effect.catch(() => Effect.void));
+      }
+      yield* repository.deleteReadMark(input.id).pipe(Effect.catch(() => Effect.void));
       lastPublishedStatus.delete(input.id);
       yield* publish({ type: "bot-removed", botId: input.id });
       // Report the hand-offs that failed with it.
@@ -1006,7 +1041,15 @@ const make = Effect.gen(function* () {
           .slice(0, TASKS_PER_BOT);
         for (const item of items) tasks.push({ botId: bot.id, task: hubWorkItem(item) });
       }
-      return { bots, settings, delegations: delegations.map(toDelegation), tasks };
+      const botThreads = new Set<string>(bots.map((bot) => bot.threadId));
+      const reactions = groupReactions(
+        (yield* repository
+          .listReactions()
+          .pipe(Effect.mapError(toServiceError("Could not load reactions.")))).filter((record) =>
+          botThreads.has(record.threadId),
+        ),
+      );
+      return { bots, settings, delegations: delegations.map(toDelegation), tasks, reactions };
     });
 
   // ── Callers and delegation ─────────────────────────────────────────
@@ -2679,6 +2722,79 @@ const make = Effect.gen(function* () {
       };
     });
 
+  // ── Reactions and read marks ───────────────────────────────────────
+
+  /** The bot whose chat is `threadId`, without the entitlement check of `botForThread`. */
+  const requireBotThread = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const config = yield* projectAgentRepository
+        .getConfigByCoordinatorThread(threadId)
+        .pipe(Effect.mapError(toServiceError("Could not load the chat.")));
+      const profile = Option.isSome(config)
+        ? yield* repository
+            .getProfile(config.value.projectId)
+            .pipe(Effect.mapError(toServiceError("Could not load the bot.")))
+        : null;
+      if (!profile) return yield* Effect.fail(fail("That chat is not a bot chat.", "not-found"));
+      return profile;
+    });
+
+  const react: BotServiceShape["react"] = (input) =>
+    Effect.gen(function* () {
+      yield* requireAvailable;
+      if (!isReactionEmoji(input.emoji)) {
+        return yield* Effect.fail(fail("A reaction is a single emoji.", "invalid"));
+      }
+      yield* requireBotThread(input.threadId);
+      const key = { threadId: input.threadId, messageId: input.messageId };
+      const current = yield* repository
+        .getMessageReactions(key)
+        .pipe(Effect.mapError(toServiceError("Could not load reactions.")));
+      const change = toggleReaction(current, input.emoji, input.on);
+      if (change.kind === "limit") {
+        return yield* Effect.fail(fail("This message has as many reactions as it can.", "limit"));
+      }
+      if (change.kind === "add") {
+        // Only a message the chat really has takes a new reaction; taking one back never
+        // needs the message, so a reaction outlives a message that disappears.
+        const messages = yield* threadMessages(input.threadId);
+        if (!messages.some((message) => message.id === input.messageId)) {
+          return yield* Effect.fail(fail("That message was not found.", "not-found"));
+        }
+        yield* repository
+          .addReaction({ ...key, emoji: input.emoji, createdAt: isoNow() })
+          .pipe(Effect.mapError(toServiceError("Could not save the reaction.")));
+      } else if (change.kind === "remove") {
+        yield* repository
+          .removeReaction({ ...key, emoji: input.emoji })
+          .pipe(Effect.mapError(toServiceError("Could not remove the reaction.")));
+      }
+      const emoji =
+        change.kind === "unchanged"
+          ? current
+          : yield* repository
+              .getMessageReactions(key)
+              .pipe(Effect.mapError(toServiceError("Could not load reactions.")));
+      const reactions: BotMessageReactions = {
+        ...key,
+        emoji: emoji.slice(0, BOT_MESSAGE_REACTIONS_MAX),
+      };
+      if (change.kind !== "unchanged") yield* publish({ type: "reactions-updated", reactions });
+      return reactions;
+    });
+
+  const markRead: BotServiceShape["markRead"] = (input) =>
+    Effect.gen(function* () {
+      yield* requireAvailable;
+      yield* requireBot(input.botId);
+      yield* repository
+        .putReadMark({ projectId: input.botId, readAt: isoNow(), markedUnread: input.unread })
+        .pipe(Effect.mapError(toServiceError("Could not save the read mark.")));
+      const bot = yield* requireBot(input.botId);
+      yield* publish({ type: "bot-upserted", bot });
+      return bot;
+    });
+
   // ── Stream ─────────────────────────────────────────────────────────
 
   /**
@@ -2773,6 +2889,8 @@ const make = Effect.gen(function* () {
     updateBranch,
     applyLocal,
     stopAll,
+    react,
+    markRead,
     streamEvents,
     resolveCaller,
     formatContextForTurn,

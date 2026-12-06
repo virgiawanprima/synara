@@ -2,9 +2,11 @@
 // Purpose: HoloBot's sidebar in Synara's sidebar panel on the SynBot page (shell/Sidebar.tsx,
 //          PinnedTiles.tsx, ConversationRow.tsx and SidebarFoot.tsx): SynBot with its star and
 //          the pinned bots as tiles three to a row (an amber dot while one waits for the user, a
-//          blue one while it works); "My bots", a row per other bot with its face, name, time
-//          and a status line (its last word, "Waiting for you", or its work). A bot's actions
-//          (Open, Edit, Pin or Unpin, Stop while it works, Remove) open in Synara's context menu
+//          blue one while it works, else Synara's unread dot while it has something unread);
+//          "My bots", a row per other bot with its face, name, time and a status line (its last
+//          word, "Waiting for you", or its work) ending in the same dots. A bot's actions
+//          (Open, Edit, Pin or Unpin, Mark as read or unread, Stop while it works, Remove) open
+//          in Synara's context menu
 //          (native on desktop) from a right-click, the keyboard's menu key or the row's "…"
 //          button. New bot is the + beside the title; the foot shows Stop all only while there is
 //          something to stop. While
@@ -32,7 +34,14 @@ import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
 import { latestBotPreview, listTime } from "~/synbot/botPreview.logic";
-import { askToRemoveBot, askToStopAllBots, setBotPinned, stopBots } from "~/synbot/synbotActions";
+import { isBotUnread, latestBotReplyAt } from "~/synbot/botUnread.logic";
+import {
+  askToRemoveBot,
+  askToStopAllBots,
+  setBotPinned,
+  setBotUnread,
+  stopBots,
+} from "~/synbot/synbotActions";
 import {
   orderedBots,
   selectedBot,
@@ -44,6 +53,7 @@ import { ensureSynbotMain, restartSynbotLiveSync, useSynbotStore } from "~/synbo
 import { WorkspaceSurfaceComputerPicker } from "../../hosts/ComputerPicker";
 import { SidebarIconButton } from "../../SidebarIconButton";
 import { SidebarPanelTitle } from "../../SidebarPanelTitle";
+import { SidebarUnreadCompletionGlyph } from "../../SidebarStatusTrailingGlyph";
 import { Badge } from "../../ui/badge";
 import { Skeleton } from "../../ui/skeleton";
 import { BotFace, botMood } from "../BotFace";
@@ -52,6 +62,7 @@ import { CapsuleButton, Dot, type DotTone } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenBot } from "../synbotNav";
 import { useBotStatusLine } from "../useBotStatusLine";
+import { useBotUnread } from "../useBotUnread";
 import "./shell.css";
 
 /** Short times are read again this often. */
@@ -60,7 +71,7 @@ const TIME_CHECK_MS = 60_000;
 /** Placeholder rows while the bots load. */
 const SKELETON_ROWS = 3;
 
-type BotMenuAction = "open" | "edit" | "toggle-pin" | "stop" | "remove";
+type BotMenuAction = "open" | "edit" | "toggle-pin" | "toggle-unread" | "stop" | "remove";
 
 /** Where a bot's menu opens: at the pointer, or under the control for the keyboard's menu key
  * (its event has no pointer position) and the "…" button. */
@@ -82,6 +93,10 @@ function useBotMenu() {
       const api = readNativeApi();
       if (!api) return;
       const main = bot.kind === "main";
+      // Read marks only exist on a host that keeps them.
+      const unread = useSynbotStore.getState().data.messageState
+        ? isBotUnread(bot, latestBotReplyAt(useStore.getState(), bot.threadId))
+        : null;
       const items: ContextMenuItem<BotMenuAction>[] = [
         { id: "open", label: t("synbot:open") },
         { id: "edit", label: t("synbotEditor:edit"), icon: THREAD_CONTEXT_MENU_ICONS.rename },
@@ -92,6 +107,15 @@ function useBotMenu() {
                 id: "toggle-pin" as const,
                 label: bot.pinned ? t("synbot:unpin") : t("synbot:pin"),
                 icon: THREAD_CONTEXT_MENU_ICONS.pin,
+              },
+            ]),
+        ...(unread === null
+          ? []
+          : [
+              {
+                id: "toggle-unread" as const,
+                label: unread ? t("synbot:markRead") : t("synbot:markUnread"),
+                icon: THREAD_CONTEXT_MENU_ICONS.markUnread,
               },
             ]),
         ...(bot.status === "working" || bot.status === "waiting"
@@ -120,6 +144,9 @@ function useBotMenu() {
             return;
           case "toggle-pin":
             await setBotPinned(bot, !bot.pinned);
+            return;
+          case "toggle-unread":
+            await setBotUnread(bot, !unread);
             return;
           case "stop":
             await stopBots(bot);
@@ -175,11 +202,14 @@ function Tile({
   const openBot = useOpenBot();
   const waiting = bot.status === "waiting";
   const busy = bot.status === "working";
+  const unread = useBotUnread(bot);
   const state = waiting
     ? t("synbot:status_waiting")
     : busy
       ? t("synbot:isWorking", { name: bot.name })
-      : undefined;
+      : unread
+        ? t("synbot:unread")
+        : undefined;
   return (
     <div className={`tile${selected ? " tile--selected" : ""}`}>
       <button
@@ -205,7 +235,11 @@ function Tile({
         </span>
         <span className="tile__name">
           <span className="tile__label">{bot.name}</span>
-          {waiting || busy ? <Dot tone={waiting ? "attention" : "active"} small /> : null}
+          {waiting || busy ? (
+            <Dot tone={waiting ? "attention" : "active"} small />
+          ) : unread ? (
+            <SidebarUnreadCompletionGlyph label={t("synbot:unread")} />
+          ) : null}
         </span>
       </button>
       <BotMoreButton bot={bot} className="tile__more" onOpen={onMenu} />
@@ -219,6 +253,7 @@ function ConversationRow({
   time,
   status,
   tone,
+  unread,
   selected,
   more,
   onSelect,
@@ -229,11 +264,14 @@ function ConversationRow({
   readonly time: string | null;
   readonly status: string;
   readonly tone: DotTone;
+  /** Something new since the user last read the chat (or they marked it unread). */
+  readonly unread: boolean;
   readonly selected: boolean;
   readonly more: ReactNode;
   readonly onSelect: () => void;
   readonly onContextMenu: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className={`conversation${selected ? " conversation--selected" : ""}`}>
       <button
@@ -250,10 +288,14 @@ function ConversationRow({
             {time ? <span className="conversation__time">{time}</span> : null}
           </span>
           {/* The last word alone (HoloBot's list); a dot on the right only when the bot is
-              working or waiting for you. */}
+              working or waiting for you, else Synara's unread dot when it has news. */}
           <span className={`conversation__status conversation__status--${tone}`}>
             <span className="conversation__preview">{status}</span>
-            {tone === "attention" || tone === "active" ? <Dot tone={tone} small /> : null}
+            {tone === "attention" || tone === "active" ? (
+              <Dot tone={tone} small />
+            ) : unread ? (
+              <SidebarUnreadCompletionGlyph label={t("synbot:unread")} />
+            ) : null}
           </span>
         </span>
       </button>
@@ -295,6 +337,7 @@ const BotRow = memo(function BotRow({
   );
   const waiting = bot.status === "waiting";
   const busy = bot.status === "working";
+  const unread = useBotUnread(bot);
   const line = waiting || busy || !previewText ? statusLine(bot, tasks) : previewText;
   const status = waiting
     ? previewText
@@ -316,6 +359,7 @@ const BotRow = memo(function BotRow({
       time={time}
       status={status}
       tone={waiting ? "attention" : busy ? "active" : "muted"}
+      unread={unread}
       selected={selected}
       more={<BotMoreButton bot={bot} className="conversation__more" onOpen={onMenu} />}
       onSelect={() => openBot(bot)}

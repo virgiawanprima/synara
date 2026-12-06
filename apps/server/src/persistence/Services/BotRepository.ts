@@ -1,6 +1,7 @@
 // FILE: BotRepository.ts (service)
 // Purpose: Storage contract for SynBot: bot profiles (one per bot Hub), delegations between bots,
-//          and the SynBot settings row. Tables come from migration 143.
+//          the SynBot settings row (migration 147), and the user's reactions and read marks in
+//          bot chats (migration 148).
 // Layer: Persistence service
 
 import type {
@@ -72,6 +73,21 @@ export interface BotDelegationRecord {
   readonly updatedAt: string;
 }
 
+/** One reaction row: the user's `emoji` on `messageId` of the bot chat `threadId`. */
+export interface BotReactionRecord {
+  readonly threadId: ThreadId;
+  readonly messageId: string;
+  readonly emoji: string;
+  readonly createdAt: string;
+}
+
+/** When the user last read a bot's chat, and whether they marked it unread since. */
+export interface BotReadMarkRecord {
+  readonly projectId: ProjectId;
+  readonly readAt: string;
+  readonly markedUnread: boolean;
+}
+
 export interface BotRepositoryShape {
   readonly getProfile: (
     projectId: ProjectId,
@@ -122,6 +138,30 @@ export interface BotRepositoryShape {
   readonly deleteDelegationsForBot: (
     projectId: ProjectId,
   ) => Effect.Effect<void, BotRepositoryError>;
+
+  /** Every reaction, oldest first within a message. */
+  readonly listReactions: () => Effect.Effect<readonly BotReactionRecord[], BotRepositoryError>;
+  /** One message's emoji, oldest first. */
+  readonly getMessageReactions: (input: {
+    readonly threadId: ThreadId;
+    readonly messageId: string;
+  }) => Effect.Effect<readonly string[], BotRepositoryError>;
+  /** Adds once; adding an emoji the message already has keeps its first time. */
+  readonly addReaction: (record: BotReactionRecord) => Effect.Effect<void, BotRepositoryError>;
+  readonly removeReaction: (input: {
+    readonly threadId: ThreadId;
+    readonly messageId: string;
+    readonly emoji: string;
+  }) => Effect.Effect<void, BotRepositoryError>;
+  readonly deleteReactionsForThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, BotRepositoryError>;
+
+  readonly getReadMark: (
+    projectId: ProjectId,
+  ) => Effect.Effect<BotReadMarkRecord | null, BotRepositoryError>;
+  readonly putReadMark: (record: BotReadMarkRecord) => Effect.Effect<void, BotRepositoryError>;
+  readonly deleteReadMark: (projectId: ProjectId) => Effect.Effect<void, BotRepositoryError>;
 
   readonly getSettings: () => Effect.Effect<BotSettings, BotRepositoryError>;
   readonly putSettings: (settings: BotSettings) => Effect.Effect<void, BotRepositoryError>;

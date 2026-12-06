@@ -124,6 +124,10 @@ export const Bot = Schema.Struct({
   revision: NonNegativeInt,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
+  /** When the user last read this bot's chat; absent when never read (or an older host). */
+  readAt: Schema.optional(IsoDateTime),
+  /** The user marked the chat unread after reading it. */
+  markedUnread: Schema.optional(Schema.Boolean),
 });
 export type Bot = typeof Bot.Type;
 
@@ -350,6 +354,22 @@ export const BotMergeProof = Schema.Struct({
 });
 export type BotMergeProof = typeof BotMergeProof.Type;
 
+// ── Reactions ────────────────────────────────────────────────────────
+
+/** How many different emoji the user may leave on one message. */
+export const BOT_MESSAGE_REACTIONS_MAX = 8;
+/** One emoji (a grapheme cluster, possibly with modifiers and joiners). */
+export const BotReactionEmoji = TrimmedNonEmptyString.check(Schema.isMaxLength(32));
+export type BotReactionEmoji = typeof BotReactionEmoji.Type;
+
+/** The user's reactions on one message of a bot chat, oldest first. */
+export const BotMessageReactions = Schema.Struct({
+  threadId: ThreadId,
+  messageId: TrimmedNonEmptyString,
+  emoji: Schema.Array(BotReactionEmoji).check(Schema.isMaxLength(BOT_MESSAGE_REACTIONS_MAX)),
+});
+export type BotMessageReactions = typeof BotMessageReactions.Type;
+
 // ── RPC inputs and results ───────────────────────────────────────────
 
 export const BotsSnapshot = Schema.Struct({
@@ -363,6 +383,8 @@ export const BotsSnapshot = Schema.Struct({
       task: HubWorkItem,
     }),
   ),
+  /** The user's reactions in bot chats; absent from hosts that predate them. */
+  reactions: Schema.optional(Schema.Array(BotMessageReactions)),
 });
 export type BotsSnapshot = typeof BotsSnapshot.Type;
 
@@ -500,6 +522,22 @@ export const BotsStopAllResult = Schema.Struct({
 });
 export type BotsStopAllResult = typeof BotsStopAllResult.Type;
 
+/** Adds (`on`) or takes back the user's `emoji` on a message of a bot chat. */
+export const BotsReactInput = Schema.Struct({
+  threadId: ThreadId,
+  messageId: TrimmedNonEmptyString,
+  emoji: BotReactionEmoji,
+  on: Schema.Boolean,
+});
+export type BotsReactInput = typeof BotsReactInput.Type;
+
+/** Marks a bot's chat read now; with `unread` the user marks it unread instead. */
+export const BotsMarkReadInput = Schema.Struct({
+  botId: ProjectId,
+  unread: Schema.Boolean,
+});
+export type BotsMarkReadInput = typeof BotsMarkReadInput.Type;
+
 export const BotsSubscribeInput = Schema.Struct({});
 export type BotsSubscribeInput = typeof BotsSubscribeInput.Type;
 
@@ -514,5 +552,6 @@ export const BotStreamEvent = Schema.Union([
     botId: ProjectId,
     task: HubWorkItem,
   }),
+  Schema.Struct({ type: Schema.Literal("reactions-updated"), reactions: BotMessageReactions }),
 ]);
 export type BotStreamEvent = typeof BotStreamEvent.Type;

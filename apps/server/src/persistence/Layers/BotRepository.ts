@@ -1,5 +1,5 @@
 // FILE: BotRepository.ts (layer)
-// Purpose: SQLite implementation of BotRepository over the migration 143 tables.
+// Purpose: SQLite implementation of BotRepository over the migration 147 and 148 tables.
 // Layer: Persistence layer
 
 import {
@@ -23,6 +23,7 @@ import {
   BotRepositoryError,
   type BotDelegationRecord,
   type BotProfileRecord,
+  type BotReactionRecord,
   type BotRepositoryShape,
 } from "../Services/BotRepository";
 
@@ -301,6 +302,77 @@ export const makeBotRepository = Effect.gen(function* () {
         DELETE FROM bot_delegations
         WHERE from_project_id = ${projectId} OR to_project_id = ${projectId}
       `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+
+    listReactions: () =>
+      sql<{
+        readonly threadId: string;
+        readonly messageId: string;
+        readonly emoji: string;
+        readonly createdAt: string;
+      }>`
+        SELECT thread_id AS "threadId", message_id AS "messageId", emoji, created_at AS "createdAt"
+        FROM bot_message_reactions
+        ORDER BY thread_id, message_id, created_at, rowid
+      `.pipe(
+        Effect.map((rows) =>
+          rows.map(
+            (row): BotReactionRecord => ({ ...row, threadId: ThreadId.makeUnsafe(row.threadId) }),
+          ),
+        ),
+        Effect.mapError(storageError),
+      ),
+    getMessageReactions: (input) =>
+      sql<{ readonly emoji: string }>`
+        SELECT emoji FROM bot_message_reactions
+        WHERE thread_id = ${input.threadId} AND message_id = ${input.messageId}
+        ORDER BY created_at, rowid
+      `.pipe(
+        Effect.map((rows) => rows.map((row) => row.emoji)),
+        Effect.mapError(storageError),
+      ),
+    addReaction: (record) =>
+      sql`
+        INSERT INTO bot_message_reactions (thread_id, message_id, emoji, created_at)
+        VALUES (${record.threadId}, ${record.messageId}, ${record.emoji}, ${record.createdAt})
+        ON CONFLICT (thread_id, message_id, emoji) DO NOTHING
+      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+    removeReaction: (input) =>
+      sql`
+        DELETE FROM bot_message_reactions
+        WHERE thread_id = ${input.threadId} AND message_id = ${input.messageId}
+          AND emoji = ${input.emoji}
+      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+    deleteReactionsForThread: (threadId) =>
+      sql`DELETE FROM bot_message_reactions WHERE thread_id = ${threadId}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(storageError),
+      ),
+
+    getReadMark: (projectId) =>
+      sql<{ readonly readAt: string; readonly markedUnread: number }>`
+        SELECT read_at AS "readAt", marked_unread AS "markedUnread"
+        FROM bot_read_marks WHERE project_id = ${projectId}
+      `.pipe(
+        Effect.map((rows) => {
+          const row = rows[0];
+          return row
+            ? { projectId, readAt: row.readAt, markedUnread: row.markedUnread === 1 }
+            : null;
+        }),
+        Effect.mapError(storageError),
+      ),
+    putReadMark: (record) =>
+      sql`
+        INSERT INTO bot_read_marks (project_id, read_at, marked_unread)
+        VALUES (${record.projectId}, ${record.readAt}, ${record.markedUnread ? 1 : 0})
+        ON CONFLICT (project_id) DO UPDATE SET
+          read_at = excluded.read_at, marked_unread = excluded.marked_unread
+      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+    deleteReadMark: (projectId) =>
+      sql`DELETE FROM bot_read_marks WHERE project_id = ${projectId}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(storageError),
+      ),
 
     getSettings: () =>
       Effect.gen(function* () {

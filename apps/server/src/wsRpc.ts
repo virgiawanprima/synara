@@ -3734,6 +3734,16 @@ const makeWsRpcHandlersLayer = () =>
             withBots((bots) => bots.stopAll(input)),
             "Failed to stop the bots",
           ),
+        [WS_METHODS.botsReact]: (input) =>
+          rpcEffect(
+            withBots((bots) => bots.react(input)),
+            "Failed to save the reaction",
+          ),
+        [WS_METHODS.botsMarkRead]: (input) =>
+          rpcEffect(
+            withBots((bots) => bots.markRead(input)),
+            "Failed to update the read mark",
+          ),
         [WS_METHODS.subscribeBotsEvents]: (_, { clientId }) =>
           botService
             ? streamAdmission.guard(

@@ -3,7 +3,9 @@
 //          MessageRow.tsx and Typing.tsx): date separators, the user's bubble on the right in
 //          the bot's color (gray in SynBot's own thread) with its images (they open in the
 //          chat's image viewer), the bot's gray bubbles on the left (no face or name: it is the
-//          bot you are talking to; Copy shows on hover), SynBot cards, task cards, hand-offs as
+//          bot you are talking to; Copy shows on hover), Reply and React on every message (React
+//          picks one of five quick emoji; the user's emoji sit under the bubble with the bot's,
+//          and a tap on one takes it back), SynBot cards, task cards, hand-offs as
 //          baton cards (their Start / Not now on the baton), worker notices as in Synara's own
 //          transcript, failed turns with Continue; at the end the pending approval and question
 //          cards (ChatView's own pending interactions), then the typing row (three dots and what
@@ -15,15 +17,19 @@
 // Exports: MessageList
 
 import type { Bot, TurnId } from "@synara/contracts";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useCallback, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { useAppSettings } from "~/appSettings";
 import { useTranslation } from "~/i18n";
-import { ReplyIcon } from "~/lib/icons";
+import { ReplyIcon, SmileIcon } from "~/lib/icons";
+import { cn } from "~/lib/utils";
 import { quoteOf } from "~/lib/replyQuote";
 import { getAppTypographyScale } from "~/lib/appTypography";
 import type { BotThreadRow } from "~/synbot/botThread.logic";
+import { reactToMessage } from "~/synbot/synbotActions";
+import { reactionKey } from "~/synbot/synbotState.logic";
+import { useSynbotStore } from "~/synbot/synbotStore";
 import type { WorkLogEntry } from "~/workLog";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import type { ChatAttachment, ChatMessage } from "~/types";
@@ -62,6 +68,7 @@ import { ThreadErrorBanner } from "../../chat/ThreadErrorBanner";
 import { UsageLimitPauseDivider } from "../../chat/UsageLimitPauseDivider";
 import { UserMessageCollapsibleText } from "../../chat/UserMessageCollapsibleText";
 import { WorkerMonitorNoticePill } from "../../chat/WorkerMonitorNoticePill";
+import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 
 type ImageAttachment = Extract<ChatAttachment, { type: "image" }>;
 
@@ -200,6 +207,60 @@ function ReplyButton({
   );
 }
 
+/** HoloBot's quick reactions (MessageRow's QUICK). */
+const QUICK_REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"] as const;
+const NO_EMOJI: readonly string[] = [];
+
+/** React: a row of quick emoji over the message; one already yours is taken back. */
+function ReactButton({
+  onToggle,
+  yours,
+}: {
+  readonly onToggle: (emoji: string, on: boolean) => void;
+  readonly yours: readonly string[];
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <MessageActionButton label={t("synbot:react")} tooltip={t("synbot:react")}>
+            <SmileIcon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
+          </MessageActionButton>
+        }
+      />
+      <PopoverPopup side="top" tooltipStyle>
+        <div role="group" aria-label={t("synbot:react")} className="flex items-center gap-0.5">
+          {QUICK_REACTIONS.map((emoji) => {
+            const on = yours.includes(emoji);
+            return (
+              <button
+                key={emoji}
+                type="button"
+                aria-pressed={on}
+                aria-label={
+                  on ? t("synbot:takeBackReaction", { emoji }) : t("synbot:reactWith", { emoji })
+                }
+                className={cn(
+                  "inline-flex size-8 items-center justify-center rounded-md text-ui-lg leading-none transition-colors hover:bg-accent",
+                  on && "bg-accent",
+                )}
+                onClick={() => {
+                  setOpen(false);
+                  onToggle(emoji, !on);
+                }}
+              >
+                {emoji}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 /** Puts the caret in the chat's composer (after Reply). */
 function focusComposer() {
   requestAnimationFrame(() => {
@@ -207,16 +268,48 @@ function focusComposer() {
   });
 }
 
-/** Emoji on a message, under its bubble on its own side. */
-function Reactions({ emoji, mine }: { readonly emoji: readonly string[]; readonly mine: boolean }) {
-  if (emoji.length === 0) return null;
+/** Emoji on a message, under its bubble on its own side: the bot's, then the user's own (a
+ * stronger edge; a tap takes one back). */
+function Reactions({
+  emoji,
+  yours,
+  mine,
+  onTakeBack,
+}: {
+  /** The bot's. */
+  readonly emoji: readonly string[];
+  readonly yours: readonly string[];
+  readonly mine: boolean;
+  readonly onTakeBack: ((emoji: string) => void) | null;
+}) {
+  const { t } = useTranslation();
+  const theirs = emoji.filter((one) => !yours.includes(one));
+  if (theirs.length === 0 && yours.length === 0) return null;
   return (
     <div className={mine ? "reactions reactions--user" : "reactions"}>
-      {emoji.map((one, index) => (
+      {theirs.map((one, index) => (
         <span key={`${one}:${index}`} className="reaction">
           {one}
         </span>
       ))}
+      {yours.map((one) =>
+        onTakeBack ? (
+          <button
+            key={`yours:${one}`}
+            type="button"
+            className="reaction reaction--yours"
+            aria-label={t("synbot:takeBackReaction", { emoji: one })}
+            title={t("synbot:takeBackReaction", { emoji: one })}
+            onClick={() => onTakeBack(one)}
+          >
+            {one}
+          </button>
+        ) : (
+          <span key={`yours:${one}`} className="reaction reaction--yours">
+            {one}
+          </span>
+        ),
+      )}
     </div>
   );
 }
@@ -238,6 +331,8 @@ const Row = memo(function Row({
   recovery,
   reply,
   botReactions,
+  yourReactions,
+  onReact,
   onExpandImage,
 }: {
   readonly row: BotThreadRow;
@@ -250,6 +345,10 @@ const Row = memo(function Row({
   readonly reply: ReplyView | null;
   /** The bot's emoji on a user message. */
   readonly botReactions: readonly string[] | null;
+  /** The user's own emoji on this message. */
+  readonly yourReactions: readonly string[];
+  /** Toggles the user's emoji on a message; null where the host keeps no reactions. */
+  readonly onReact: ((messageId: string, emoji: string, on: boolean) => void) | null;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
 }) {
   const { t } = useTranslation();
@@ -334,6 +433,9 @@ const Row = memo(function Row({
       );
     case "message": {
       const spacing = row.groupStart ? "row row--group" : "row";
+      const messageId = row.message.id;
+      const react = onReact ? (emoji: string, on: boolean) => onReact(messageId, emoji, on) : null;
+      const takeBack = react ? (emoji: string) => react(emoji, false) : null;
       if (row.message.role === "user") {
         const words = reply?.body ?? row.message.text;
         const quoteWho =
@@ -342,14 +444,17 @@ const Row = memo(function Row({
           <div className={`${spacing} row--user`} data-message={row.message.id}>
             <div className="user-turn">
               <div className="bot bot--reply bot--mine">
-                {words.trim() ? (
+                {words.trim() || react ? (
                   <div className="bot__actions">
-                    <ReplyButton
-                      thread={thread}
-                      messageId={row.message.id}
-                      who={t("synbot:yourself")}
-                      words={words}
-                    />
+                    {react ? <ReactButton onToggle={react} yours={yourReactions} /> : null}
+                    {words.trim() ? (
+                      <ReplyButton
+                        thread={thread}
+                        messageId={row.message.id}
+                        who={t("synbot:yourself")}
+                        words={words}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
                 <UserBubble
@@ -360,7 +465,12 @@ const Row = memo(function Row({
                   onExpandImage={onExpandImage}
                 />
               </div>
-              <Reactions emoji={botReactions ?? []} mine />
+              <Reactions
+                emoji={botReactions ?? NO_EMOJI}
+                yours={yourReactions}
+                mine
+                onTakeBack={takeBack}
+              />
             </div>
           </div>
         );
@@ -368,25 +478,29 @@ const Row = memo(function Row({
       const settled = !row.message.streaming && row.message.text.trim().length > 0;
       return (
         <div className={`${spacing} row--bot`} data-message={row.message.id}>
-          <div className="bot bot--reply">
-            <div className="bubble bubble--bot">
-              <ChatText
-                text={row.message.text}
-                threadId={thread}
-                streaming={row.message.streaming}
-              />
-            </div>
-            {settled ? (
-              <div className="bot__actions">
-                <ReplyButton
-                  thread={thread}
-                  messageId={row.message.id}
-                  who={bot.name}
-                  words={row.message.text}
+          <div className="bot-turn">
+            <div className="bot bot--reply">
+              <div className="bubble bubble--bot">
+                <ChatText
+                  text={row.message.text}
+                  threadId={thread}
+                  streaming={row.message.streaming}
                 />
-                <MessageCopyButton text={row.message.text} />
               </div>
-            ) : null}
+              {settled ? (
+                <div className="bot__actions">
+                  <ReplyButton
+                    thread={thread}
+                    messageId={row.message.id}
+                    who={bot.name}
+                    words={row.message.text}
+                  />
+                  {react ? <ReactButton onToggle={react} yours={yourReactions} /> : null}
+                  <MessageCopyButton text={row.message.text} />
+                </div>
+              ) : null}
+            </div>
+            <Reactions emoji={NO_EMOJI} yours={yourReactions} mine={false} onTakeBack={takeBack} />
           </div>
         </div>
       );
@@ -499,6 +613,14 @@ export function MessageList({
   const asking = slot.pendingUserInput.input !== null;
   const { starts, mergedCardKeys } = useMemo(() => threadShape(rows, threadId), [rows, threadId]);
   const extras = useMemo(() => messageExtras(rows), [rows]);
+  const reactions = useSynbotStore((store) => store.data.reactions);
+  const canReact = useSynbotStore((store) => store.data.messageState);
+  const onReact = useCallback(
+    (messageId: string, emoji: string, on: boolean) => {
+      void reactToMessage({ threadId, messageId, emoji, on });
+    },
+    [threadId],
+  );
   const { recoverableTurnId, turnRecoveryDisabled, onContinueFailedTurn, onChangeRecoveryModel } =
     slot;
   const recovery = useMemo<Recovery>(
@@ -567,6 +689,10 @@ export function MessageList({
               recovery={recovery}
               reply={messageId ? (extras.replies.get(messageId) ?? null) : null}
               botReactions={messageId ? (extras.botReactions.get(messageId) ?? null) : null}
+              yourReactions={
+                messageId ? (reactions[reactionKey(threadId, messageId)] ?? NO_EMOJI) : NO_EMOJI
+              }
+              onReact={canReact ? onReact : null}
               onExpandImage={slot.onExpandImage}
             />
           );

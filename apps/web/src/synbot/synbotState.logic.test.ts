@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_SYNBOT_DATA,
+  reactionKey,
   altoGrantRetry,
   applyBotStreamEvent,
   botByThreadId,
@@ -82,6 +83,36 @@ describe("applyBotStreamEvent", () => {
     expect(delegationsTouchingThread(data, ThreadId.makeUnsafe("thread-a"))).toHaveLength(1);
     data = applyBotStreamEvent(data, { type: "bot-removed", botId: ProjectId.makeUnsafe("bot-a") });
     expect(data.bots.map((entry) => entry.id)).toEqual(["main"]);
+  });
+
+  it("keeps the user's reactions per message and knows whether the host has them", () => {
+    const threadId = ThreadId.makeUnsafe("thread-a");
+    const old = applyBotStreamEvent(EMPTY_SYNBOT_DATA, {
+      type: "snapshot",
+      snapshot: { bots: [], settings: DEFAULT_BOT_SETTINGS, delegations: [], tasks: [] },
+    });
+    expect(old.messageState).toBe(false);
+    let data = applyBotStreamEvent(EMPTY_SYNBOT_DATA, {
+      type: "snapshot",
+      snapshot: {
+        bots: [],
+        settings: DEFAULT_BOT_SETTINGS,
+        delegations: [],
+        tasks: [],
+        reactions: [{ threadId, messageId: "m1", emoji: ["👍"] }],
+      },
+    });
+    expect(data.messageState).toBe(true);
+    expect(data.reactions[reactionKey(threadId, "m1")]).toEqual(["👍"]);
+    data = applyBotStreamEvent(data, {
+      type: "reactions-updated",
+      reactions: { threadId, messageId: "m2", emoji: ["🎉", "❤️"] },
+    });
+    data = applyBotStreamEvent(data, {
+      type: "reactions-updated",
+      reactions: { threadId, messageId: "m1", emoji: [] },
+    });
+    expect(data.reactions).toEqual({ [reactionKey(threadId, "m2")]: ["🎉", "❤️"] });
   });
 
   it("keeps the newest task revision", () => {

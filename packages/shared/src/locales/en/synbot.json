@@ -148,5 +148,15 @@
   "reply": "Reply",
   "you": "You",
   "yourself": "yourself",
-  "showQuoted": "Show the message this replies to"
+  "showQuoted": "Show the message this replies to",
+  "react": "React",
+  "reactWith": "React with {{emoji}}",
+  "takeBackReaction": "Take back {{emoji}}",
+  "reactionFailed": "Could not save the reaction",
+  "unread": "Unread",
+  "markUnread": "Mark as unread",
+  "markRead": "Mark as read",
+  "markReadFailed": "Could not update the bot",
+  "botSearchHint": "Open this bot's chat",
+  "newBotSearchHint": "Make a bot for a job you repeat"
 }

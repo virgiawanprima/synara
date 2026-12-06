@@ -212,6 +212,9 @@ import type {
   BotsSnapshot,
   BotsStopAllInput,
   BotsStopAllResult,
+  BotsReactInput,
+  BotsMarkReadInput,
+  BotMessageReactions,
   BotsSuggestInput,
   BotsSuggestResult,
   BotsApplyLocalInput,
@@ -1809,6 +1812,8 @@ export interface NativeApi {
     updateBranch: (input: BotsUpdateBranchInput) => Promise<BotMergeProof>;
     applyLocal: (input: BotsApplyLocalInput) => Promise<BotsApplyLocalResult>;
     stopAll: (input?: BotsStopAllInput) => Promise<BotsStopAllResult>;
+    react: (input: BotsReactInput) => Promise<BotMessageReactions>;
+    markRead: (input: BotsMarkReadInput) => Promise<Bot>;
     onEvent: (callback: (event: BotStreamEvent) => void) => () => void;
   };
   automation: {

@@ -385,7 +385,8 @@
   transition: opacity 0.12s ease-out;
 }
 .hb .row:hover .bot__actions,
-.hb .bot__actions:focus-within {
+.hb .bot__actions:focus-within,
+.hb .bot__actions:has([data-popup-open]) {
   opacity: 1;
 }
 @media (hover: none) {
@@ -1435,7 +1436,16 @@
   }
 }
 
-/* The user's side of a turn: Reply beside the bubble on hover, the bot's emoji under it. */
+/* The bot's side of a turn: its bubble with its actions, the user's emoji under it. */
+.hb .bot-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: var(--hb-bubble-max);
+}
+
+/* The user's side of a turn: Reply and React beside the bubble on hover, the emoji under it. */
 .hb .user-turn {
   display: flex;
   flex-direction: column;
@@ -1514,6 +1524,23 @@
   font-size: var(--hb-text-md);
   line-height: 1;
   animation: hb-pop 320ms var(--hb-ease-out) both;
+}
+/* The user's own emoji: a stronger edge, and a tap takes it back. */
+.hb .reaction--yours {
+  box-shadow:
+    0 0 0 1.5px var(--hb-bg),
+    inset 0 0 0 1.5px var(--hb-chosen-border);
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.hb button.reaction--yours:hover {
+  background: var(--hb-card-hover);
+}
+.hb button.reaction--yours:focus-visible {
+  outline: 2px solid var(--hb-focus);
+  outline-offset: 1px;
 }
 @keyframes hb-pop {
   from {
