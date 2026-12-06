@@ -7,11 +7,12 @@
 //          of its latest activity. Tool rows stay out (the typing row says what the bot is
 //          doing); SILENT replies and automation check-ins never show, and neither does a
 //          delegation's internal prompt (its brief stands in). Also where a hand-off stands once
-//          its delegation left the client's snapshot, and whether the running turn is a check-in.
+//          its delegation left the client's snapshot, what the receiving bot said in a hand-off
+//          (its exchange), and whether the running turn is a check-in.
 // Layer: Web domain logic (pure)
 // Exports: BotThreadRow, buildBotThreadRows, latestWorkEntry, replyStreaming,
-//          delegationBriefFromPrompt, checkinTurnRunning, batonState, BatonState,
-//          withinBatonGrace, workingAfterReply
+//          delegationBriefFromPrompt, checkinTurnRunning, handoffState, HandoffState,
+//          withinHandoffGrace, workingAfterReply, exchangeReplies
 
 import {
   BOT_DELEGATION_MESSAGE_PREFIX,
@@ -42,8 +43,8 @@ export type BotThreadRow =
       readonly message: ChatMessage;
       readonly groupStart: boolean;
     }
-  /** Work another bot handed to this one: its baton with the brief (null when no brief is
-   * known: never the internal prompt). `at`: when it arrived. */
+  /** Work another bot handed to this one: its "Message from" line, with the brief (null when no
+   * brief is known: never the internal prompt). `at`: when it arrived. */
   | {
       readonly kind: "from";
       readonly key: string;
@@ -60,6 +61,8 @@ export type BotThreadRow =
     }
   /** A worker status row (a worker notice no task card stands for). */
   | { readonly kind: "system"; readonly key: string; readonly entry: WorkLogEntry }
+  /** A command the bot's approval rule approved without asking. */
+  | { readonly kind: "rule"; readonly key: string; readonly command: string }
   /** A turn that failed (or paused at a usage limit), with its recovery. */
   | { readonly kind: "failure"; readonly key: string; readonly entry: WorkLogEntry }
   /** One Hub task of this bot, as a card. */
@@ -184,7 +187,7 @@ export function buildBotThreadRows(input: {
     const work = entry.entry;
     if (work.synbotNotice) {
       const notice = work.synbotNotice;
-      // The target chat shows a delegation as its received baton instead.
+      // The target chat shows a delegation as its "Message from" line instead.
       if (notice.kind === "synbot.delegation" && work.id.endsWith(":to")) continue;
       if (notice.kind === "synbot.card.resolved") continue;
       placed.push({
@@ -197,6 +200,14 @@ export function buildBotThreadRows(input: {
     if (work.turnFailure) {
       placed.push({
         row: { kind: "failure", key: `fail:${work.id}`, entry: work },
+        at,
+        iso: entry.createdAt,
+      });
+      continue;
+    }
+    if (work.ruleAllowedCommand) {
+      placed.push({
+        row: { kind: "rule", key: `rule:${work.id}`, command: work.ruleAllowedCommand },
         at,
         iso: entry.createdAt,
       });
@@ -336,35 +347,56 @@ export function checkinTurnRunning(
 }
 
 /** Where a hand-off stands: a delegation state, or "settled" once it is over but unknown. */
-export type BatonState = BotDelegationState | "settled";
+export type HandoffState = BotDelegationState | "settled";
 
 /** A notice younger than this can arrive before its delegation reaches the snapshot. */
-const BATON_GRACE_MS = 60_000;
+const HANDOFF_GRACE_MS = 60_000;
 
 /** The hand-off was sent so recently that its delegation may not have reached the client. */
-export function withinBatonGrace(createdAt: string | null, nowMs: number): boolean {
+export function withinHandoffGrace(createdAt: string | null, nowMs: number): boolean {
   const created = createdAt ? Date.parse(createdAt) : Number.NaN;
-  return Number.isFinite(created) && nowMs - created < BATON_GRACE_MS;
+  return Number.isFinite(created) && nowMs - created < HANDOFF_GRACE_MS;
 }
 
 /**
- * Where a hand-off's baton stands. The live delegation's state when the client has it. Without
- * it: waiting while its Start card is open; settled once that card was answered, and settled
- * when the snapshot (the server keeps the latest delegations only) no longer has it, unless the
+ * Where a hand-off stands. The live delegation's state when the client has it. Without it:
+ * waiting while its Start card is open; settled once that card was answered, and settled when
+ * the snapshot (the server keeps the latest delegations only) no longer has it, unless the
  * snapshot is still loading or the hand-off is seconds old (then it was just sent).
  */
-export function batonState(input: {
+export function handoffState(input: {
   readonly live: BotDelegationState | null;
   readonly startOpen: boolean;
   readonly startAnswered: boolean;
   readonly snapshotReady: boolean;
   readonly createdAt: string | null;
   readonly nowMs: number;
-}): BatonState {
+}): HandoffState {
   if (input.live) return input.live;
   if (input.startOpen) return "awaiting-start";
   if (input.startAnswered) return "settled";
-  return !input.snapshotReady || withinBatonGrace(input.createdAt, input.nowMs)
+  return !input.snapshotReady || withinHandoffGrace(input.createdAt, input.nowMs)
     ? "sent"
     : "settled";
+}
+
+/**
+ * What the receiving bot said in a hand-off, from the rows of its own thread: its replies after
+ * the delegation's message, up to the next message it was sent (by the user or another bot).
+ * Null when the thread does not hold the delegation's message (not started yet, or not loaded).
+ */
+export function exchangeReplies(
+  rows: readonly BotThreadRow[],
+  delegationId: string,
+): ChatMessage[] | null {
+  const start = rows.findIndex((row) => row.kind === "from" && row.delegationId === delegationId);
+  if (start < 0) return null;
+  const replies: ChatMessage[] = [];
+  for (const row of rows.slice(start + 1)) {
+    if (row.kind === "from") break;
+    if (row.kind !== "message") continue;
+    if (row.message.role === "user") break;
+    replies.push(row.message);
+  }
+  return replies;
 }

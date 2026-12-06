@@ -132,6 +132,10 @@
   "watches": "Watches",
   "watchesDescription": "Checks this bot runs on a schedule in its chat. Ask it to keep an eye on something to add one.",
   "watchesEmpty": "No watches yet.",
+  "rules": "Rules",
+  "rulesDescription": "Commands this bot runs without asking you, from \"Always allow\" on an approval. Only that exact command, in its chat and its tasks.",
+  "rulesEmpty": "No rules yet.",
+  "ruleRemove": "Remove",
   "workSection": "How bots work",
   "workSectionHint": "How bots act on chats, merges and the queue."
 }

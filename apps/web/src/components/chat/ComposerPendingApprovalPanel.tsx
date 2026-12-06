@@ -4,6 +4,7 @@
 // rendered as list-style choice rows. Mirrors ComposerPendingUserInputPanel (same
 // surface, spacing, chips, and scoped keyboard shortcuts) so approvals and AskUserQuestion
 // prompts read as one coherent decision surface instead of the old fused-banner look.
+// A bot's task thread adds "Always allow for <bot>" after Approve (`ruleAction`).
 // Layer: Chat composer UI
 // Exports: ComposerPendingApprovalPanel, ApprovalDetail, parseApprovalDetail,
 //          approvalActionsFor, approvalPromptKey, ApprovalAction, ParsedApproval
@@ -28,6 +29,15 @@ interface ComposerPendingApprovalPanelProps {
     lifecycleGeneration?: string,
     requestKind?: PendingApproval["requestKind"],
   ) => Promise<void>;
+  /**
+   * An extra answer after Approve: SynBot's "Always allow for <bot>". It resolves once handled;
+   * a rejection makes the card answerable again.
+   */
+  ruleAction?: {
+    readonly label: string;
+    readonly description: string;
+    readonly onSelect: () => Promise<void>;
+  } | null;
 }
 
 export type ParsedApproval = {
@@ -179,6 +189,7 @@ export const ComposerPendingApprovalPanel = function ComposerPendingApprovalPane
   pendingCount,
   isResponding,
   onRespond,
+  ruleAction,
 }: ComposerPendingApprovalPanelProps) {
   const { t } = useTranslation();
   const parsed = parseApprovalDetail(approval.detail);
@@ -190,16 +201,21 @@ export const ComposerPendingApprovalPanel = function ComposerPendingApprovalPane
     ? COMPUTER_SCOPES[approval.approvalScope]
     : undefined;
   const actions = approvalActionsFor(approval);
+  // The card's rows in shortcut order: the extra answer, when there is one, right after Approve.
+  const choices: ReadonlyArray<ApprovalAction | "rule"> = ruleAction
+    ? actions.flatMap((action) =>
+        action.decision === "accept" ? [action, "rule" as const] : [action],
+      )
+    : actions;
 
-  const respondOnce = (action: ApprovalAction) => {
+  const respondOnce = (choice: ApprovalAction | "rule") => {
     if (isResponding || submittedRequestKeyRef.current === submissionKey) return;
     submittedRequestKeyRef.current = submissionKey;
-    void onRespond(
-      requestId,
-      action.decision,
-      approval.lifecycleGeneration,
-      approval.requestKind,
-    ).catch(() => {
+    const answer =
+      choice === "rule"
+        ? (ruleAction?.onSelect() ?? Promise.resolve())
+        : onRespond(requestId, choice.decision, approval.lifecycleGeneration, approval.requestKind);
+    void answer.catch(() => {
       // Immediate command failures remain retryable. A successful dispatch keeps
       // the claim until the request disappears or a newer durable retry attempt
       // changes `submissionKey`.
@@ -222,11 +238,11 @@ export const ComposerPendingApprovalPanel = function ComposerPendingApprovalPane
       return;
     }
     const digit = Number.parseInt(event.key, 10);
-    if (Number.isNaN(digit) || digit < 1 || digit > actions.length) return;
-    const action = actions[digit - 1];
-    if (!action) return;
+    if (Number.isNaN(digit) || digit < 1 || digit > choices.length) return;
+    const choice = choices[digit - 1];
+    if (!choice) return;
     event.preventDefault();
-    respondOnce(action);
+    respondOnce(choice);
   };
 
   return (
@@ -256,17 +272,29 @@ export const ComposerPendingApprovalPanel = function ComposerPendingApprovalPane
         {...(approval.toolParamsDisplay ? { toolParamsDisplay: approval.toolParamsDisplay } : {})}
       />
       <div className="mt-2.5 space-y-0.5">
-        {actions.map((action, index) => (
-          <ComposerChoiceRow
-            key={action.decision}
-            shortcut={index + 1}
-            label={t(action.labelKey)}
-            description={t(action.descriptionKey)}
-            tone={action.tone}
-            disabled={isResponding}
-            onSelect={() => respondOnce(action)}
-          />
-        ))}
+        {choices.map((choice, index) =>
+          choice === "rule" ? (
+            <ComposerChoiceRow
+              key="rule"
+              shortcut={index + 1}
+              label={ruleAction?.label ?? ""}
+              description={ruleAction?.description ?? ""}
+              tone="neutral"
+              disabled={isResponding}
+              onSelect={() => respondOnce(choice)}
+            />
+          ) : (
+            <ComposerChoiceRow
+              key={choice.decision}
+              shortcut={index + 1}
+              label={t(choice.labelKey)}
+              description={t(choice.descriptionKey)}
+              tone={choice.tone}
+              disabled={isResponding}
+              onSelect={() => respondOnce(choice)}
+            />
+          ),
+        )}
       </div>
     </div>
   );

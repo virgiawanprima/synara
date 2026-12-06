@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
     remove: vi.fn<(input: { id: string }) => Promise<void>>(),
     stopAll: vi.fn<(input: { botId?: string }) => Promise<StopResult>>(),
     markRead: vi.fn<(input: { botId: string; unread: boolean }) => Promise<Bot>>(),
+    addRule: vi.fn<(input: { threadId: string; requestId: string }) => Promise<Bot>>(),
+    removeRule: vi.fn<(input: { botId: string; command: string }) => Promise<Bot>>(),
     react:
       vi.fn<
         (input: {
@@ -29,12 +31,14 @@ vi.mock("~/nativeApi", () => ({ readNativeApi: () => api }));
 vi.mock("~/components/ui/toast", () => ({ toastManager: toast }));
 
 import {
+  addBotRule,
   askToRemoveBot,
   askToStopAllBots,
   cancelSynbotConfirm,
   confirmSynbotAction,
   markBotReadSoon,
   reactToMessage,
+  removeBotRule,
   setBotUnread,
   useSynbotConfirm,
 } from "./synbotActions";
@@ -50,6 +54,8 @@ beforeEach(() => {
   api.bots.stopAll.mockReset();
   api.bots.markRead.mockReset();
   api.bots.react.mockReset();
+  api.bots.addRule.mockReset();
+  api.bots.removeRule.mockReset();
   toast.add.mockReset();
 });
 
@@ -188,5 +194,43 @@ describe("reactions", () => {
   it("does nothing on a host without reactions", async () => {
     await reactToMessage({ threadId, messageId: "m1", emoji: "👍", on: true });
     expect(api.bots.react).not.toHaveBeenCalled();
+  });
+});
+
+describe("bot rules", () => {
+  const ruled = {
+    id: ProjectId.makeUnsafe("bot-ruled"),
+    name: "Ruled",
+    rules: [{ kind: "command", command: "bun run test", createdAt: "2026-12-06T00:00:00.000Z" }],
+  } as unknown as Bot;
+  const input = {
+    threadId: ThreadId.makeUnsafe("thread-ruled"),
+    requestId: "req-1" as never,
+  };
+
+  it("keeps the rule the server made and says so", async () => {
+    api.bots.addRule.mockResolvedValue(ruled);
+    await expect(addBotRule(input)).resolves.toBe(true);
+    expect(api.bots.addRule).toHaveBeenCalledWith(input);
+    expect(useSynbotStore.getState().data.bots).toEqual([ruled]);
+    expect(toast.add).not.toHaveBeenCalled();
+  });
+
+  it("reports a refused rule and says it was not kept", async () => {
+    api.bots.addRule.mockRejectedValue(new Error("Only a command a bot is waiting to run."));
+    await expect(addBotRule(input)).resolves.toBe(false);
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("removes a rule and applies the bot the server returns", async () => {
+    useSynbotStore.setState({ data: { ...useSynbotStore.getState().data, bots: [ruled] } });
+    const without = { ...ruled, rules: [] } as unknown as Bot;
+    api.bots.removeRule.mockResolvedValue(without);
+    await removeBotRule(ruled, "bun run test");
+    expect(api.bots.removeRule).toHaveBeenCalledWith({
+      botId: "bot-ruled",
+      command: "bun run test",
+    });
+    expect(useSynbotStore.getState().data.bots).toEqual([without]);
   });
 });

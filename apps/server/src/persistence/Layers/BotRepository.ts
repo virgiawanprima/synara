@@ -1,8 +1,9 @@
 // FILE: BotRepository.ts (layer)
-// Purpose: SQLite implementation of BotRepository over the migration 147 and 148 tables.
+// Purpose: SQLite implementation of BotRepository over the migration 147, 148 and 149 tables.
 // Layer: Persistence layer
 
 import {
+  BotApprovalRuleKind,
   BotAutonomy,
   BotDelegationState,
   BotKind,
@@ -21,6 +22,7 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import {
   BotRepository,
   BotRepositoryError,
+  type BotApprovalRuleRecord,
   type BotDelegationRecord,
   type BotProfileRecord,
   type BotReactionRecord,
@@ -45,6 +47,7 @@ const decodeSettings = decodeJson(BotSettings);
 const decodeKind = Schema.decodeUnknownEffect(BotKind);
 const decodeAutonomy = Schema.decodeUnknownEffect(BotAutonomy);
 const decodeState = Schema.decodeUnknownEffect(BotDelegationState);
+const decodeRuleKind = Schema.decodeUnknownEffect(BotApprovalRuleKind);
 
 interface ProfileRow {
   readonly projectId: string;
@@ -370,6 +373,55 @@ export const makeBotRepository = Effect.gen(function* () {
       `.pipe(Effect.asVoid, Effect.mapError(storageError)),
     deleteReadMark: (projectId) =>
       sql`DELETE FROM bot_read_marks WHERE project_id = ${projectId}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(storageError),
+      ),
+
+    listRules: (projectId) =>
+      sql<{ readonly kind: string; readonly command: string; readonly createdAt: string }>`
+        SELECT request_kind AS "kind", command, created_at AS "createdAt"
+        FROM bot_approval_rules WHERE project_id = ${projectId}
+        ORDER BY created_at, rowid
+      `.pipe(
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, (row) =>
+            decodeRuleKind(row.kind).pipe(
+              Effect.map(
+                (kind): BotApprovalRuleRecord => ({
+                  projectId,
+                  kind,
+                  command: row.command,
+                  createdAt: row.createdAt,
+                }),
+              ),
+            ),
+          ),
+        ),
+        Effect.mapError(storageError),
+      ),
+    hasRule: (input) =>
+      sql<{ readonly found: number }>`
+        SELECT 1 AS "found" FROM bot_approval_rules
+        WHERE project_id = ${input.projectId} AND request_kind = ${input.kind}
+          AND command = ${input.command}
+      `.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(storageError),
+      ),
+    addRule: (record) =>
+      sql`
+        INSERT INTO bot_approval_rules (project_id, request_kind, command, created_at)
+        VALUES (${record.projectId}, ${record.kind}, ${record.command}, ${record.createdAt})
+        ON CONFLICT (project_id, request_kind, command) DO NOTHING
+      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+    removeRule: (input) =>
+      sql`
+        DELETE FROM bot_approval_rules
+        WHERE project_id = ${input.projectId} AND request_kind = ${input.kind}
+          AND command = ${input.command}
+      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+    deleteRulesForBot: (projectId) =>
+      sql`DELETE FROM bot_approval_rules WHERE project_id = ${projectId}`.pipe(
         Effect.asVoid,
         Effect.mapError(storageError),
       ),

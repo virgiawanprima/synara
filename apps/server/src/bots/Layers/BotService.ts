@@ -20,6 +20,9 @@ import {
   BOT_MESSAGE_REACTIONS_MAX,
   BOT_REPORT_ACTIVITY_KIND,
   BOT_REPORT_MESSAGE_PREFIX,
+  BOT_RULE_ALLOWED_ACTIVITY_KIND,
+  BOT_RULES_MAX,
+  ApprovalRequestId,
   BotCard,
   CommandId,
   DEFAULT_MODEL_BY_PROVIDER,
@@ -42,6 +45,7 @@ import {
   type BotMergeProof,
   type BotMessageReactions,
   type BotReportNotice,
+  type BotRuleAllowedNotice,
   type BotScope,
   type BotSettings,
   type BotStreamEvent,
@@ -103,6 +107,7 @@ import {
   summarizeDelegationResult,
   type DelegationReportEntry,
 } from "../botPrompts.ts";
+import { ruleCommandOf } from "../botApprovalRules.ts";
 import { rankBotProviders } from "../botEngines.ts";
 import { isReactionEmoji, toggleReaction } from "../botReactions.ts";
 import { evaluateDelegationSettlement } from "../delegationSettle.ts";
@@ -136,6 +141,13 @@ const PENDING_TURN_START_MAX_POLLS = 100;
 /** How often a host that requires Alto, with SynBot streams open, confirms the access they opened with. */
 const STREAM_ALTO_RECHECK_MS = 5 * 60_000;
 const ACTIVE_ITEM_STATES = new Set(["queued", "starting", "working"]);
+/**
+ * How many approval requests the rule matcher remembers at once (bot command requests waiting
+ * for the user, and command requests whose provider event has not arrived yet); the oldest go.
+ */
+const PENDING_RULE_REQUESTS_MAX = 512;
+/** One approval request's key in the rule matcher: its thread and its request id. */
+const ruleRequestKey = (threadId: string, requestId: string) => `${threadId}\u0000${requestId}`;
 /** The answers that turn a card down without doing anything. */
 const DISMISS_OPTION_IDS = new Set(["dismiss", "not-now"]);
 /** A task whose worker these states hold is stopped by interrupting that worker's turn; a
@@ -337,6 +349,9 @@ const make = Effect.gen(function* () {
       const readMark = yield* repository
         .getReadMark(profile.projectId)
         .pipe(Effect.orElseSucceed(() => null));
+      const rules = yield* repository
+        .listRules(profile.projectId)
+        .pipe(Effect.orElseSucceed(() => []));
       const taskModel = config.value.workerRouting?.modelSelection;
       const bot: Bot = {
         id: profile.projectId,
@@ -366,6 +381,11 @@ const make = Effect.gen(function* () {
         updatedAt:
           profile.updatedAt > config.value.updatedAt ? profile.updatedAt : config.value.updatedAt,
         ...(readMark ? { readAt: readMark.readAt, markedUnread: readMark.markedUnread } : {}),
+        rules: rules.map((rule) => ({
+          kind: rule.kind,
+          command: rule.command,
+          createdAt: rule.createdAt,
+        })),
       };
       return bot;
     });
@@ -438,6 +458,8 @@ const make = Effect.gen(function* () {
     readonly summary: string;
     readonly payload: unknown;
     readonly tone?: "info" | "approval" | "error";
+    /** The turn it belongs to; none for SynBot's own cards. */
+    readonly turnId?: TurnId | null;
   }) => {
     const createdAt = isoNow();
     return orchestrationEngine
@@ -451,7 +473,7 @@ const make = Effect.gen(function* () {
           kind: input.kind,
           summary: input.summary,
           payload: JSON.parse(JSON.stringify(input.payload)),
-          turnId: null,
+          turnId: input.turnId ?? null,
           createdAt,
         },
         createdAt,
@@ -997,6 +1019,9 @@ const make = Effect.gen(function* () {
           .pipe(Effect.catch(() => Effect.void));
       }
       yield* repository.deleteReadMark(input.id).pipe(Effect.catch(() => Effect.void));
+      // Its rules go with it, so they can never approve anything again.
+      yield* repository.deleteRulesForBot(input.id).pipe(Effect.catch(() => Effect.void));
+      forgetRuleRequestsOf(input.id);
       lastPublishedStatus.delete(input.id);
       yield* publish({ type: "bot-removed", botId: input.id });
       // Report the hand-offs that failed with it.
@@ -2795,6 +2820,212 @@ const make = Effect.gen(function* () {
       return bot;
     });
 
+  // ── Approval rules ─────────────────────────────────────────────────
+  //
+  // "Always allow for <bot>" (docs/plans/synbot.md): a rule is one exact command of one bot. A
+  // command approval in the bot's chat or one of its task threads whose command equals a rule
+  // (after trimming, nothing else) is approved once without asking, with a line in the thread.
+  // The exact command comes from the provider's `request.opened` event, never from the client
+  // or the activity's display text; the request reaches the thread as its `approval.requested`
+  // activity, which may come first or second. Both are joined here, in memory: a request
+  // pending across a server restart has no live provider callback left to answer anyway.
+
+  interface PendingRuleRequest {
+    /** The bot whose thread asked, once the provider event said it is a rule's kind. */
+    botId: ProjectId | null;
+    /** The exact (trimmed) command, from the provider event. */
+    command: string | null;
+    /** The request is in the thread (its pending interaction exists), so it can be answered. */
+    requested: boolean;
+    turnId: TurnId | null;
+    lifecycleGeneration: string | undefined;
+    /** A rule answered it, or the user made it a rule: never answered here again. */
+    claimed: boolean;
+  }
+  const ruleRequests = new Map<string, PendingRuleRequest>();
+  const ruleRequestEntry = (key: string): PendingRuleRequest => {
+    const existing = ruleRequests.get(key);
+    if (existing) return existing;
+    const entry: PendingRuleRequest = {
+      botId: null,
+      command: null,
+      requested: false,
+      turnId: null,
+      lifecycleGeneration: undefined,
+      claimed: false,
+    };
+    ruleRequests.set(key, entry);
+    while (ruleRequests.size > PENDING_RULE_REQUESTS_MAX) {
+      const oldest = ruleRequests.keys().next().value;
+      if (oldest === undefined) break;
+      ruleRequests.delete(oldest);
+    }
+    return entry;
+  };
+  const forgetRuleRequestsOf = (botId: ProjectId) => {
+    for (const [key, entry] of ruleRequests) {
+      if (entry.botId === botId) ruleRequests.delete(key);
+    }
+  };
+
+  /** The bot whose chat, or whose task's worker thread, `threadId` is; null otherwise. */
+  const ruleBotForThread = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      if (!isServerSynbotEnabled()) return null;
+      const coordinator = yield* projectAgentRepository
+        .getConfigByCoordinatorThread(threadId)
+        .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+      const projectId = Option.isSome(coordinator)
+        ? coordinator.value.projectId
+        : ((yield* hubWorkRepository.findByWorker(threadId).pipe(Effect.orElseSucceed(() => null)))
+            ?.projectId ?? null);
+      if (projectId === null) return null;
+      const profile = yield* repository
+        .getProfile(projectId)
+        .pipe(Effect.orElseSucceed(() => null));
+      return profile ? profile.projectId : null;
+    });
+
+  /** Answers the request once when both halves arrived and the bot has a rule for its command. */
+  const applyRule = (threadId: ThreadId, requestId: string) =>
+    Effect.gen(function* () {
+      const key = ruleRequestKey(threadId, requestId);
+      const entry = ruleRequests.get(key);
+      if (!entry || entry.claimed || !entry.requested) return;
+      const { botId, command } = entry;
+      if (botId === null || command === null) return;
+      // Claimed before anything waits, so the other half arriving meanwhile does not answer too.
+      entry.claimed = true;
+      if (!isServerSynbotEnabled() || !(yield* hasSynbotAccess)) {
+        entry.claimed = false;
+        return;
+      }
+      const allowed = yield* repository
+        .hasRule({ projectId: botId, kind: "command", command })
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!allowed) {
+        // Asks the user. "Always allow" on this card still finds the request.
+        entry.claimed = false;
+        return;
+      }
+      const createdAt = isoNow();
+      const answered = yield* orchestrationEngine
+        .dispatch({
+          type: "thread.approval.respond",
+          commandId: CommandId.makeUnsafe(`synbot:rule:${threadId}:${requestId}`),
+          threadId,
+          requestId: ApprovalRequestId.makeUnsafe(requestId),
+          ...(entry.lifecycleGeneration !== undefined
+            ? { lifecycleGeneration: entry.lifecycleGeneration }
+            : {}),
+          decision: "accept",
+          createdAt,
+        })
+        .pipe(
+          Effect.as(true),
+          // Already answered (the user was faster) or gone: nothing to say in the thread.
+          Effect.catch(() => Effect.succeed(false)),
+        );
+      if (!answered) return;
+      const config = yield* projectAgentRepository
+        .getConfig(botId)
+        .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+      const botName = Option.isSome(config) ? config.value.coordinatorName : "The bot";
+      const notice: BotRuleAllowedNotice = {
+        botId,
+        botName,
+        command,
+        requestId: ApprovalRequestId.makeUnsafe(requestId),
+        createdAt,
+      };
+      yield* appendActivity({
+        threadId,
+        id: `synbot:rule:${threadId}:${requestId}`,
+        kind: BOT_RULE_ALLOWED_ACTIVITY_KIND,
+        summary: `Allowed by a rule: ${command}`,
+        payload: notice,
+        turnId: entry.turnId,
+      }).pipe(Effect.catch(() => Effect.void));
+    });
+
+  const noteApprovalOpened: BotServiceShape["noteApprovalOpened"] = (input) =>
+    Effect.gen(function* () {
+      if (!isServerSynbotEnabled()) return;
+      const command = ruleCommandOf(input);
+      if (command === null) return;
+      const botId = yield* ruleBotForThread(input.threadId);
+      if (botId === null) return;
+      const entry = ruleRequestEntry(ruleRequestKey(input.threadId, input.requestId));
+      entry.botId = botId;
+      entry.command = command;
+      yield* applyRule(input.threadId, input.requestId);
+    }).pipe(Effect.catchCause(() => Effect.void));
+
+  const noteApprovalRequested: BotServiceShape["noteApprovalRequested"] = (input) =>
+    Effect.gen(function* () {
+      if (!isServerSynbotEnabled()) return;
+      const entry = ruleRequestEntry(ruleRequestKey(input.threadId, input.requestId));
+      entry.requested = true;
+      entry.turnId = input.turnId;
+      entry.lifecycleGeneration = input.lifecycleGeneration;
+      yield* applyRule(input.threadId, input.requestId);
+    }).pipe(Effect.catchCause(() => Effect.void));
+
+  const noteApprovalResolved: BotServiceShape["noteApprovalResolved"] = (input) =>
+    Effect.sync(() => {
+      ruleRequests.delete(ruleRequestKey(input.threadId, input.requestId));
+    });
+
+  const addRule: BotServiceShape["addRule"] = (input) =>
+    Effect.gen(function* () {
+      yield* requireEnabled;
+      const entry = ruleRequests.get(ruleRequestKey(input.threadId, input.requestId));
+      if (!entry || entry.botId === null || entry.command === null) {
+        return yield* Effect.fail(
+          fail(
+            "Only a command a bot is waiting to run can become a rule. Approve or deny it instead.",
+            "invalid",
+          ),
+        );
+      }
+      // The thread must still be that bot's (a removed bot leaves nothing to allow).
+      const botId = yield* ruleBotForThread(input.threadId);
+      if (botId !== entry.botId) {
+        return yield* Effect.fail(fail("This thread no longer belongs to the bot.", "conflict"));
+      }
+      const current = yield* requireBot(botId);
+      const rules = current.rules ?? [];
+      if (
+        rules.length >= BOT_RULES_MAX &&
+        !rules.some((rule) => rule.kind === "command" && rule.command === entry.command)
+      ) {
+        return yield* Effect.fail(
+          fail(`A bot can hold ${BOT_RULES_MAX} rules. Remove one first.`, "limit"),
+        );
+      }
+      // The user answers this request themselves now; a rule never answers it as well.
+      entry.claimed = true;
+      yield* repository
+        .addRule({ projectId: botId, kind: "command", command: entry.command, createdAt: isoNow() })
+        .pipe(Effect.mapError(toServiceError("Could not save the rule.")));
+      const bot = yield* requireBot(botId);
+      yield* publish({ type: "bot-upserted", bot });
+      return bot;
+    });
+
+  const removeRule: BotServiceShape["removeRule"] = (input) =>
+    Effect.gen(function* () {
+      // Taking a permission back never needs an entitlement.
+      yield* requireAvailable;
+      yield* requireBot(input.botId);
+      yield* repository
+        .removeRule({ projectId: input.botId, kind: "command", command: input.command })
+        .pipe(Effect.mapError(toServiceError("Could not remove the rule.")));
+      const bot = yield* requireBot(input.botId);
+      yield* publish({ type: "bot-upserted", bot });
+      return bot;
+    });
+
   // ── Stream ─────────────────────────────────────────────────────────
 
   /**
@@ -2891,6 +3122,8 @@ const make = Effect.gen(function* () {
     stopAll,
     react,
     markRead,
+    addRule,
+    removeRule,
     streamEvents,
     resolveCaller,
     formatContextForTurn,
@@ -2913,6 +3146,9 @@ const make = Effect.gen(function* () {
         ),
         Effect.catch(() => Effect.void),
       ),
+    noteApprovalOpened,
+    noteApprovalRequested,
+    noteApprovalResolved,
   } satisfies BotServiceShape;
 });
 

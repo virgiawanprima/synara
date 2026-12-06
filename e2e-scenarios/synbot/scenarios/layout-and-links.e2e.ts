@@ -97,7 +97,7 @@ test("Removing a bot with a hand-off in flight fails that hand-off", async ({
   const latest = (await synbot.bots()).bots.find((b) => b.id === doomed.id)!;
   expect(latest.id).toBe(doomed.id);
   await synbot.rpc("bots.remove", { id: doomed.id });
-  const baton = browser.locator("article.baton").last();
+  const baton = browser.locator(".handoff").last();
   await expect(baton).toContainText(/Failed|Stopped/, { timeout: 60_000 });
   await app.screenshot("removed-bot-handoff");
   expect((await synbot.bots()).bots.some((b) => b.id === doomed.id)).toBe(false);

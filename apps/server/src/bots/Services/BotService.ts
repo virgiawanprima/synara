@@ -6,6 +6,7 @@
 // See: docs/plans/synbot.md
 
 import type {
+  ApprovalRequestId,
   Bot,
   BotDelegation,
   BotDraft,
@@ -13,6 +14,7 @@ import type {
   BotMessageReactions,
   BotSettings,
   BotStreamEvent,
+  BotsAddRuleInput,
   BotsApplyLocalInput,
   BotsApplyLocalResult,
   BotsCancelDelegationInput,
@@ -26,6 +28,7 @@ import type {
   BotsMergeResult,
   BotsReactInput,
   BotsRemoveInput,
+  BotsRemoveRuleInput,
   BotsSnapshot,
   BotsStopAllInput,
   BotsStopAllResult,
@@ -37,6 +40,7 @@ import type {
   HubWorkSourceMessage,
   ProjectId,
   ThreadId,
+  TurnId,
 } from "@synara/contracts";
 import { Effect, Schema, ServiceMap, Stream } from "effect";
 
@@ -104,6 +108,14 @@ export interface BotServiceShape {
   readonly react: (input: BotsReactInput) => Effect.Effect<BotMessageReactions, BotServiceError>;
   /** Marks a bot's chat read now, or unread with `unread`; returns the updated bot. */
   readonly markRead: (input: BotsMarkReadInput) => Effect.Effect<Bot, BotServiceError>;
+  /**
+   * "Always allow for <bot>" on a pending command approval of a bot's chat or task thread: the
+   * exact command comes from the provider's own request, never from the client. Returns the bot
+   * with its rules. Does not answer the request; the client approves it as usual.
+   */
+  readonly addRule: (input: BotsAddRuleInput) => Effect.Effect<Bot, BotServiceError>;
+  /** Removes a bot's rule (its requests ask again); returns the bot with the rules it has left. */
+  readonly removeRule: (input: BotsRemoveRuleInput) => Effect.Effect<Bot, BotServiceError>;
   readonly streamEvents: () => Stream.Stream<BotStreamEvent, BotServiceError>;
 
   // ── Gateway API (bot chats) ──────────────────────────────────────
@@ -182,6 +194,30 @@ export interface BotServiceShape {
   readonly onProjectCreated: (projectId: ProjectId) => Effect.Effect<void, never>;
   /** Republishes the bot whose chat is `threadId` when its derived status changed. */
   readonly refreshThread: (threadId: ThreadId) => Effect.Effect<void, never>;
+  /**
+   * A provider opened an approval request (its `request.opened` runtime event). A command
+   * request of a bot's chat or task thread is remembered with its exact command, and answered
+   * by the bot's matching rule once the request is in the thread.
+   */
+  readonly noteApprovalOpened: (input: {
+    readonly threadId: ThreadId;
+    readonly requestId: string;
+    readonly provider: string;
+    readonly requestType: string;
+    readonly args: unknown;
+  }) => Effect.Effect<void, never>;
+  /** A command approval request reached the thread (its `approval.requested` activity). */
+  readonly noteApprovalRequested: (input: {
+    readonly threadId: ThreadId;
+    readonly requestId: ApprovalRequestId;
+    readonly turnId: TurnId | null;
+    readonly lifecycleGeneration?: string;
+  }) => Effect.Effect<void, never>;
+  /** An approval request was answered or went away; it is forgotten. */
+  readonly noteApprovalResolved: (input: {
+    readonly threadId: ThreadId;
+    readonly requestId: string;
+  }) => Effect.Effect<void, never>;
 }
 
 export class BotService extends ServiceMap.Service<BotService, BotServiceShape>()(

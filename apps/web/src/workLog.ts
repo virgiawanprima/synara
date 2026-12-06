@@ -40,7 +40,7 @@ import {
 import { pluralize, stripTerminalControlSequences } from "@synara/shared/text";
 import { i18n, t } from "~/i18n";
 import { suppressCoordinatorCheckinMessages } from "@synara/shared/coordinatorCheckin";
-import { BOT_REPORT_MESSAGE_PREFIX } from "@synara/contracts";
+import { BOT_REPORT_MESSAGE_PREFIX, BOT_RULE_ALLOWED_ACTIVITY_KIND } from "@synara/contracts";
 import { PROVIDER_DESCRIPTORS } from "@synara/shared/providerMetadata";
 import {
   deriveReadableToolTitle,
@@ -191,6 +191,8 @@ export interface WorkLogEntry {
   // SynBot (Beta) cards a bot's thread carries: delegations, choice cards, reports, and the
   // "From <bot>" label a bot leaves in a chat it wrote to (see components/synbot/).
   synbotNotice?: WorkLogSynbotNotice;
+  // The command a SynBot approval rule approved without asking (its `bot-rule.allowed` line).
+  ruleAllowedCommand?: string;
   // The provider's checklist snapshot, rendered as an inline card of its steps.
   taskList?: ReadonlyArray<TaskListTaskSnapshot>;
   // Completion notices and Monitor updates both anchor the response they woke.
@@ -1538,8 +1540,9 @@ function shouldKeepActivityForWorkLog(
   }
 
   // SynBot cards (delegations, choices, reports, control labels) are posted
-  // server-side with no turn id, like the coordinator monitor rows below.
-  if (activity.kind.startsWith("synbot.")) {
+  // server-side with no turn id, like the coordinator monitor rows below. A
+  // rule's approval line stays with them: it is the only trace of that answer.
+  if (activity.kind.startsWith("synbot.") || activity.kind === BOT_RULE_ALLOWED_ACTIVITY_KIND) {
     return true;
   }
 
@@ -2372,6 +2375,10 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
   }
   if (activity.kind.startsWith("synbot.")) {
     entry.synbotNotice = { kind: activity.kind, payload: activity.payload };
+  }
+  if (activity.kind === BOT_RULE_ALLOWED_ACTIVITY_KIND) {
+    const command = asTrimmedString(payload?.command);
+    if (command) entry.ruleAllowedCommand = command;
   }
   if (activity.kind === COMPUTER_SETUP_REQUIRED_ACTIVITY_KIND) {
     const buildSignature = asComputerBuildSignature(payload?.buildSignature);

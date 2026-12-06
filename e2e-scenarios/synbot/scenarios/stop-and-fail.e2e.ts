@@ -33,7 +33,7 @@ test("Stop all stops a bot that is still working", async ({ synbot, screen, brow
     (e) => e.event === "prompt" && (e.text ?? "").includes(`You are ${slow.name}`),
     { timeoutMs: 60_000 },
   );
-  const baton = browser.locator("article.baton").last();
+  const baton = browser.locator(".handoff").last();
   await expect(baton).toBeVisible();
   await app.screenshot("slow-working");
 
@@ -88,7 +88,7 @@ test("A bot whose engine fails shows the hand-off as failed", async ({
 
   await synbot.open();
   await synbot.send("FAIL-1 please");
-  const baton = browser.locator("article.baton").last();
+  const baton = browser.locator(".handoff").last();
   await expect(baton).toContainText("Failed", { timeout: 90_000 });
   const report = browser.locator("article.report").last();
   await expect(report).toContainText("failed", { timeout: 90_000 });

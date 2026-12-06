@@ -1,10 +1,12 @@
 // FILE: SynbotCards.tsx
-// Purpose: SynBot's cards in a bot's thread: choice cards (suggestions, proposals, Start / Not
-//          now, git init) answered through bots.cardAction; a hand-off as a baton card in both
-//          bots' threads (BatonCard); the report that stands in for the requester's wake-up
-//          message, as a timeline of its hand-offs; and the quiet "From <bot>" line in a chat a
-//          bot wrote to. The same cards render in Synara's transcript when a bot thread opens
-//          there (SynbotNoticeRow). A choice card's letters answer it while it has focus.
+// Purpose: SynBot's cards in a bot's thread: choice cards (suggestions, proposals, git init)
+//          answered through bots.cardAction; a hand-off as a quiet line in both bots' threads,
+//          "Messaged <bot>" and "Message from <bot>", that opens the exchange (HandoffLine; a
+//          hand-off's Start / Not now sits under its line); the report that stands in for the
+//          requester's wake-up message, as a timeline of its hand-offs; and the quiet "From
+//          <bot>" line in a chat a bot wrote to. The same cards render in Synara's transcript
+//          when a bot thread opens there (SynbotNoticeRow). A choice card's letters answer it
+//          while it has focus.
 // Layer: SynBot thread UI
 // Exports: SynbotCard, MessageFromRow, delegationStartCard, isLineCard
 
@@ -29,10 +31,10 @@ import { BotFace, delegationMood } from "../BotFace";
 import { IconButton } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenBot } from "../synbotNav";
-import { BatonCard, type BatonStart } from "./BatonCard";
 import { CARD_FACE, CardHead, StatusChip, StatusMark, useTimeAgo } from "./CardParts";
 import { LETTERS, letterKeyHandler } from "./cardKeys";
 import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
+import { HandoffLine, type HandoffStart } from "./HandoffLine";
 import { delegationStateKey, delegationTone } from "./stateWords";
 import { useCardAnswer } from "./useCardAnswer";
 
@@ -123,8 +125,9 @@ function BotChoiceCard({
 // ── Delegations ──────────────────────────────────────────────────────
 
 /**
- * In the target's thread (and in Synara's transcript): the hand-off another bot sent, as a
- * baton. `start` is the delegation's start card when the thread shows it here instead.
+ * In the target's thread (and in Synara's transcript): the hand-off another bot sent, as its
+ * "Message from" line. `start` is the delegation's start card when the thread shows it here
+ * instead.
  */
 export function MessageFromRow({
   delegationId,
@@ -135,24 +138,23 @@ export function MessageFromRow({
   readonly delegationId: string;
   readonly brief: string | null;
   readonly createdAt?: string | null;
-  readonly start?: BatonStart | null;
+  readonly start?: HandoffStart | null;
 }) {
   return (
-    <div className="row row--group row--bot">
-      <BatonCard
-        delegationId={delegationId}
-        brief={brief}
-        createdAt={createdAt ?? null}
-        side="to"
-        start={start ?? null}
-      />
-    </div>
+    <HandoffLine
+      delegationId={delegationId}
+      brief={brief}
+      createdAt={createdAt ?? null}
+      side="to"
+      start={start ?? null}
+    />
   );
 }
 
-/** A delegation's start card on its own (no hand-off message yet): the hand-off's baton, its
- * brief from the live delegation (the card's own text once the delegation is gone). */
-function StartBaton({
+/** A delegation's start card on its own (no hand-off message yet): the hand-off's line with
+ * Start / Not now, its brief from the live delegation (the card's own text once the delegation
+ * is gone). */
+function StartLine({
   card,
   delegationId,
   threadId,
@@ -167,7 +169,7 @@ function StartBaton({
     (store) => delegationById(store.data, delegationId)?.brief ?? card.body ?? card.title,
   );
   return (
-    <BatonCard
+    <HandoffLine
       delegationId={delegationId}
       toBotId={card.botId}
       brief={brief}
@@ -351,7 +353,7 @@ export function SynbotCard({
       if (entryId.endsWith(":to")) return null;
       const decoded = decodeDelegationNotice(notice.payload);
       return Option.isSome(decoded) ? (
-        <BatonCard
+        <HandoffLine
           delegationId={decoded.value.delegationId}
           fromBotId={decoded.value.fromBotId}
           toBotId={decoded.value.toBotId}
@@ -366,10 +368,10 @@ export function SynbotCard({
       if (Option.isNone(decoded)) return null;
       const card = decoded.value;
       // A hand-off waiting for its Start reaches the receiving bot as this card alone: it is
-      // drawn as that hand-off's baton, with Start / Not now on it.
+      // drawn as that hand-off's line, with Start / Not now under it.
       if (card.kind === "delegation-start" && card.delegationId) {
         return (
-          <StartBaton
+          <StartLine
             card={card}
             delegationId={card.delegationId}
             threadId={threadId}
@@ -392,7 +394,12 @@ export function SynbotCard({
   }
 }
 
-/** Card kinds that are a quiet line, not a card in the bot's column. */
+/** Card kinds that are a quiet line, not a card in the bot's column: control lines and
+ * hand-offs (a delegation, or its Start card on its own). */
 export function isLineCard(notice: WorkLogSynbotNotice): boolean {
-  return notice.kind === "synbot.control";
+  return (
+    notice.kind === "synbot.control" ||
+    notice.kind === "synbot.delegation" ||
+    delegationStartCard(notice) !== null
+  );
 }

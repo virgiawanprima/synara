@@ -1,7 +1,7 @@
 /* FILE: thread.css
    Purpose: The SynBot thread pane (ported from HoloBot's thread/thread.css and message.css):
             the floating top strip and banner, the scrolling rows (separators, bubbles, system
-            lines, hand-off batons, cards, report timelines) and the typing row, drawn in ChatView's
+            lines, hand-off lines, cards, report timelines) and the typing row, drawn in ChatView's
             transcript slot over which Synara's own composer floats. The rows fade out only where
             they run under a bar. One card frame (padding, border, radius) for every card, one
             radius scale (the kit's), one checklist mark (StatusMark). Every value is a kit token
@@ -326,6 +326,160 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A hand-off between two bots (HandoffLine), HoloBot's from-line: "Messaged [face] QA" or
+   "Message from [face] SynBot", centered and muted, its state one quiet word after it; a click
+   opens the exchange. Start / Not now sit under it while the hand-off waits for them. */
+.hb .handoff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--hb-gap-sm);
+  padding: var(--hb-gutter) var(--thread-inline, var(--hb-gutter)) var(--hb-gap-xs);
+}
+.hb .from-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hb-gap-sm);
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px var(--hb-gap-sm);
+  border: 0;
+  border-radius: var(--hb-pill);
+  background: none;
+  color: var(--hb-muted);
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hb .from-line__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--hb-soft-text);
+  font-weight: var(--hb-weight-medium);
+}
+.hb .from-line:hover .from-line__name {
+  color: var(--hb-text);
+}
+.hb .from-line:focus-visible {
+  outline: 2px solid var(--hb-focus);
+  outline-offset: 2px;
+}
+.hb .from-line__state::before {
+  content: "·";
+  margin-right: var(--hb-gap-sm);
+  color: var(--hb-muted);
+}
+.hb .from-line__state[data-tone="attention"] {
+  color: var(--hb-tone-attention-text);
+}
+.hb .from-line__state[data-tone="bad"] {
+  color: var(--hb-tone-bad-text);
+}
+.hb .handoff__answers {
+  display: flex;
+  align-items: center;
+  gap: var(--hb-gap-sm);
+}
+
+/* A hand-off's exchange over the thread (HandoffLine): the thread's own background, both bots
+   in a capsule floating at the top, what they said in the chat's column (each bot's face by
+   the last bubble of its run), Stop and Close chat floating at the bottom. */
+.hb.exchange {
+  background: transparent;
+}
+.hb .exchange__pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+.hb .exchange__head {
+  position: absolute;
+  top: var(--hb-gutter);
+  left: 50%;
+  z-index: var(--hb-z-strip);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hb-gap-sm);
+  max-width: calc(100% - 2 * var(--hb-gutter));
+  padding: 3px;
+  box-sizing: border-box;
+  border: var(--hb-hairline) solid var(--hb-border-strong);
+  border-radius: var(--hb-pill);
+  background: var(--hb-raised);
+  box-shadow: var(--hb-shadow-float);
+  transform: translateX(-50%);
+}
+.hb .exchange__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hb-gap-sm);
+  min-width: 0;
+  height: var(--hb-control-sm);
+  padding: 0 var(--hb-gap) 0 3px;
+  border: 0;
+  border-radius: var(--hb-pill);
+  background: none;
+  color: var(--hb-text);
+  font: inherit;
+  font-size: var(--hb-text-md);
+  font-weight: var(--hb-weight-medium);
+}
+.hb button.exchange__bot {
+  cursor: pointer;
+}
+.hb button.exchange__bot:hover {
+  background: var(--hb-card-hover);
+}
+.hb button.exchange__bot:focus-visible {
+  outline: 2px solid var(--hb-focus);
+  outline-offset: 1px;
+}
+.hb .exchange__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hb .exchange__swap {
+  flex-shrink: 0;
+  stroke: var(--hb-muted);
+}
+.hb .exchange__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.hb .exchange__column {
+  width: 100%;
+  max-width: var(--thread-column);
+  margin: 0 auto;
+  padding: calc(var(--hb-gutter) + var(--hb-control) + var(--hb-gutter)) 0
+    calc(var(--hb-gutter-xl) + var(--hb-control) + var(--hb-gutter));
+  box-sizing: border-box;
+}
+.hb .exchange__turn {
+  align-items: flex-end;
+  gap: var(--hb-gap-sm);
+}
+.hb .exchange__face {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: var(--hb-avatar-card);
+}
+.hb .exchange__foot {
+  position: absolute;
+  bottom: calc(var(--hb-gutter-lg) + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  z-index: var(--hb-z-strip);
+  display: flex;
+  gap: var(--hb-gap-sm);
+  transform: translateX(-50%);
+}
 .hb .row {
   display: flex;
   /* Messages from the same side sit close; a new side starts a little further down. */
@@ -547,11 +701,10 @@
   color: color-mix(in srgb, currentColor 88%, transparent);
 }
 
-/* The one card frame: the ask cards (ChoiceCard, QuestionCard, ProofCard), the task, the
-   hand-off (baton) and the report share its width, padding, border, radius and fill. */
+/* The one card frame: the ask cards (ChoiceCard, QuestionCard, ProofCard), the task and the
+   report share its width, padding, border, radius and fill. */
 .hb .choice,
 .hb .task-card,
-.hb .baton,
 .hb .report {
   display: flex;
   flex-direction: column;
@@ -832,10 +985,9 @@
   color: var(--hb-tone-bad-text);
 }
 
-/* A task, a hand-off and a report in a bot's thread: the shared frame (above), their text at
-   the chat's size. */
+/* A task and a report in a bot's thread: the shared frame (above), their text at the chat's
+   size. */
 .hb .task-card,
-.hb .baton,
 .hb .report {
   gap: var(--hb-gap);
   font-size: var(--hb-text-chat);
@@ -1121,113 +1273,6 @@
 .hb .card-head .hb-chip {
   flex-shrink: 0;
 }
-/* A hand-off's two faces and the dashed arrow between them. */
-.hb .face-path {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.hb .face-path__arrow {
-  flex-shrink: 0;
-  stroke: var(--hb-muted);
-}
-/* Folds a finished card to one line and opens it again; like the kit's buttons, an invisible
-   hit area of at least --hb-hit (32 px, 44 px on touch) around its 24 px circle. */
-.hb .card-fold {
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--hb-control-xs);
-  height: var(--hb-control-xs);
-  padding: 0;
-  border: 0;
-  border-radius: var(--hb-pill);
-  background: none;
-  color: var(--hb-muted);
-  cursor: pointer;
-}
-.hb .card-fold::before {
-  content: "";
-  position: absolute;
-  inset: min(0px, calc((var(--hb-control-xs) - var(--hb-hit, 32px)) / 2));
-}
-.hb .card-fold:hover {
-  background: var(--hb-card-hover);
-}
-.hb .card-fold:focus-visible {
-  outline: 2px solid var(--hb-focus);
-  outline-offset: 1px;
-}
-.hb .card-fold[aria-expanded="true"] .hb-icon {
-  transform: rotate(180deg);
-}
-
-/* A hand-off between two bots, "passing the baton" (BatonCard): the head, the brief, then the
-   engine chip and the capsules on one row (Not now and Start, or Stop and Open). Done (or over,
-   how unknown), it folds to one line. Left-aligned with the bot's bubbles. */
-.hb .baton--folded {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--hb-gap-sm);
-  padding: calc(var(--hb-gap-sm) + 4px) var(--hb-gap) calc(var(--hb-gap-sm) + 4px) var(--hb-gutter);
-}
-/* Over, but how is unknown (its delegation left the snapshot): quiet, nothing to act on. */
-.hb .baton[data-settled] .card-head__title {
-  color: var(--hb-soft-text);
-}
-.hb .baton--folded .card-head__text {
-  flex-direction: row;
-  align-items: baseline;
-  gap: var(--hb-gap-sm);
-}
-.hb .baton__top {
-  display: flex;
-  align-items: center;
-  gap: var(--hb-gap-sm);
-  min-width: 0;
-}
-.hb .baton__brief,
-.hb .baton__result {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  margin: 0;
-  overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--hb-soft-text);
-  user-select: text;
-  -webkit-user-select: text;
-}
-.hb .baton__result {
-  -webkit-line-clamp: 3;
-  color: var(--hb-text);
-}
-.hb .baton__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--hb-gap-sm);
-}
-/* Stop and Open, or Not now and Start, together at the right. */
-.hb .baton__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--hb-gap-sm);
-  margin-left: auto;
-}
-.hb .baton__answered {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--hb-gap-sm);
-  margin: 0;
-  font-size: var(--hb-text-sm);
-  color: var(--hb-muted);
-}
-
 /* A task's plan as a checklist (TaskCard): done lines quiet, the running one in full ink. */
 .hb .steps {
   display: flex;
@@ -1384,7 +1429,7 @@
 
 /* A narrow pane (a phone, a split column): the name pill gives up width first so the chat's
    controls keep their engine chip, and card titles wrap to two lines instead of losing the
-   receiving bot's name. A folded baton puts its time under the title, as an open one does. */
+   receiving bot's name. */
 @container (max-width: 480px) {
   .hb .thread-pill {
     max-width: 120px;
@@ -1395,11 +1440,6 @@
     -webkit-box-orient: vertical;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  .hb .baton--folded .card-head__text {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1px;
   }
 }
 
@@ -1574,4 +1614,23 @@
   .hb .row--flash .bubble {
     animation: none;
   }
+}
+
+/* Another bot named in a bot's words: its face and name, in its color; opens its chat. */
+.hb .mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--hb-weight-medium);
+  vertical-align: -2px;
+  cursor: pointer;
+}
+.hb .mention:hover .mention__name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

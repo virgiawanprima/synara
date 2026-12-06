@@ -5,8 +5,9 @@
 //          chat's image viewer), the bot's gray bubbles on the left (no face or name: it is the
 //          bot you are talking to; Copy shows on hover), Reply and React on every message (React
 //          picks one of five quick emoji; the user's emoji sit under the bubble with the bot's,
-//          and a tap on one takes it back), SynBot cards, task cards, hand-offs as
-//          baton cards (their Start / Not now on the baton), worker notices as in Synara's own
+//          and a tap on one takes it back), SynBot cards, task cards, hand-offs as quiet
+//          "Messaged" / "Message from" lines that open the exchange (their Start / Not now under
+//          the line), worker notices as in Synara's own
 //          transcript, failed turns with Continue; at the end the pending approval and question
 //          cards (ChatView's own pending interactions), then the typing row (three dots and what
 //          the bot is doing) while it answers. The thread's error shows under the
@@ -30,7 +31,6 @@ import type { BotThreadRow } from "~/synbot/botThread.logic";
 import { reactToMessage } from "~/synbot/synbotActions";
 import { reactionKey } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
-import type { WorkLogEntry } from "~/workLog";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import type { ChatAttachment, ChatMessage } from "~/types";
 
@@ -42,9 +42,10 @@ import { messageExtras, type ReplyView } from "./messageExtras";
 import { replyTo } from "./replyStore";
 import { ChatText } from "./ChatText";
 import { ApprovalCard, QuestionCard } from "./PendingCards";
-import type { BatonStart } from "./BatonCard";
+import type { HandoffStart } from "./HandoffLine";
 import { MessageFromRow, SynbotCard, delegationStartCard, isLineCard } from "./SynbotCards";
 import { TaskCard } from "./TaskCard";
+import { Typing } from "./Typing";
 import { Transcript, type TranscriptEdges } from "./Transcript";
 import { useBotThread, type BotThread } from "./useBotThread";
 import type { ChatTranscriptSlotInput } from "../../chat/chatTranscriptSlot";
@@ -57,12 +58,6 @@ import {
   MessageActionButton,
 } from "../../chat/MessageActionButton";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
-import {
-  renderWorkEntryIcon,
-  renderWorkEntrySentence,
-  workEntryDisplayParts,
-  workEntryLeftIcon,
-} from "../../chat/TimelineWorkEntryRow";
 import { ThreadDetailHydrationState } from "../../chat/ThreadDetailHydrationState";
 import { ThreadErrorBanner } from "../../chat/ThreadErrorBanner";
 import { UsageLimitPauseDivider } from "../../chat/UsageLimitPauseDivider";
@@ -339,7 +334,7 @@ const Row = memo(function Row({
   readonly bot: Bot;
   readonly thread: BotThread["threadId"];
   readonly tint: string | null;
-  readonly start: BatonStart | null;
+  readonly start: HandoffStart | null;
   readonly recovery: Recovery;
   /** A user message that replies (the quote at its top). */
   readonly reply: ReplyView | null;
@@ -415,7 +410,17 @@ const Row = memo(function Row({
           start={start}
         />
       );
+    case "rule":
+      // A command the bot's rule approved without asking: a quiet line, like a control line.
+      return (
+        <p className="system-line">
+          <span className="system-line__text" title={row.command}>
+            {t("synbot:ruleAllowed", { command: row.command })}
+          </span>
+        </p>
+      );
     case "card":
+      // A quiet line (a control line, a hand-off) centers itself across the column.
       return isLineCard(row.notice) ? (
         <SynbotCard entryId={row.entryId} notice={row.notice} threadId={thread} />
       ) : (
@@ -508,33 +513,6 @@ const Row = memo(function Row({
   }
 });
 
-/** While the bot answers: a bubble of three dots and, under it, what it is doing, in the words
- * and icon of Synara's own tool rows ("Thinking", with its face, until the first step). */
-function Typing({ bot, step }: { readonly bot: Bot; readonly step: WorkLogEntry | null }) {
-  const { t } = useTranslation();
-  const parts = step ? workEntryDisplayParts(step) : null;
-  const doing = parts?.displayText ?? t("synbot:thinking");
-  return (
-    <div className="row row--group row--bot typing" role="status" aria-label={doing}>
-      <div className="typing__body">
-        <div className="typing__bubble" aria-hidden>
-          <span className="typing__dot" />
-          <span className="typing__dot" />
-          <span className="typing__dot" />
-        </div>
-        <p className="typing__step">
-          {step ? (
-            renderWorkEntryIcon(workEntryLeftIcon(step), "typing__icon")
-          ) : (
-            <BotFace bot={bot} size={14} mood="working" />
-          )}
-          <span className="typing__doing">{parts ? renderWorkEntrySentence(parts) : doing}</span>
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function FirstUse({ bot }: { readonly bot: Bot }) {
   const { t } = useTranslation();
   return (
@@ -551,15 +529,15 @@ function FirstUse({ bot }: { readonly bot: Bot }) {
 }
 
 /**
- * Each hand-off's Start card, drawn on the hand-off's baton (so the brief shows once) and
- * hidden as its own card.
+ * Each hand-off's Start card, answered under the hand-off's "Message from" line (so the hand-off
+ * shows once) and hidden as its own card.
  */
 function threadShape(rows: readonly BotThreadRow[], threadId: BotThread["threadId"]) {
   const fromIds = new Set<string>();
   for (const row of rows) {
     if (row.kind === "from") fromIds.add(row.delegationId);
   }
-  const starts = new Map<string, BatonStart>();
+  const starts = new Map<string, HandoffStart>();
   const mergedCardKeys = new Set<string>();
   for (const row of rows) {
     if (row.kind !== "card") continue;
@@ -712,6 +690,7 @@ export function MessageList({
                 approval={approval}
                 pendingCount={slot.pendingApprovals.length}
                 pending={slot}
+                threadId={threadId}
               />
             </div>
           </div>

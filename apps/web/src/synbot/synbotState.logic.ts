@@ -4,7 +4,8 @@
 // Layer: Web domain logic (no React, no I/O)
 // Exports: SynbotData, EMPTY_SYNBOT_DATA, applyBotStreamEvent, reactionKey, orderedBots, botNeedsYou,
 //          synbotNeedsYouCount, synbotHasStoppableWork, tasksForBot, delegationsTouchingThread,
-//          delegationById, botById, selectedBot, botByThreadId, altoGrantRetry
+//          delegationById, botById, selectedBot, botByThreadId, ruleBotForThread,
+//          offersBotRule, altoGrantRetry
 
 import type {
   Bot,
@@ -16,7 +17,11 @@ import type {
   ProjectId,
   ThreadId,
 } from "@synara/contracts";
-import { BOT_DELEGATION_TERMINAL_STATES, DEFAULT_BOT_SETTINGS } from "@synara/contracts";
+import {
+  BOT_DELEGATION_TERMINAL_STATES,
+  BOT_RULE_PROVIDERS,
+  DEFAULT_BOT_SETTINGS,
+} from "@synara/contracts";
 
 export interface SynbotTask {
   readonly botId: ProjectId;
@@ -206,6 +211,38 @@ export function selectedBot(data: SynbotData, id: string | null | undefined): Bo
 export function botByThreadId(data: SynbotData, threadId: string | null | undefined): Bot | null {
   if (!threadId) return null;
   return data.bots.find((bot) => bot.threadId === threadId) ?? null;
+}
+
+/**
+ * The bot whose rules apply in `threadId`: the bot whose chat it is, or whose task runs in it.
+ * Null for any other thread, and for a host that predates rules (its bots carry none).
+ */
+export function ruleBotForThread(
+  data: SynbotData,
+  threadId: string | null | undefined,
+): Bot | null {
+  if (!threadId) return null;
+  const bot =
+    botByThreadId(data, threadId) ??
+    botById(data, data.tasks.find((entry) => entry.task.workerThreadId === threadId)?.botId);
+  return bot && bot.rules !== undefined ? bot : null;
+}
+
+/**
+ * Whether a pending approval may become a bot's rule: a command approval (never a file, network,
+ * permission, tool or Computer request) from a provider whose request carries the exact
+ * command. The server checks the request itself again.
+ */
+export function offersBotRule(
+  approval: { readonly requestKind: string; readonly approvalScope?: string | undefined },
+  provider: string | null | undefined,
+): boolean {
+  return (
+    approval.requestKind === "command" &&
+    approval.approvalScope === undefined &&
+    typeof provider === "string" &&
+    BOT_RULE_PROVIDERS.has(provider)
+  );
 }
 
 /**

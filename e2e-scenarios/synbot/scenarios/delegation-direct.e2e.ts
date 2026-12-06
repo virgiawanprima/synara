@@ -41,7 +41,7 @@ test("SynBot hands a request to a bot, which answers directly, and recaps once",
   );
   expect(delegated!.failed).toBe(false);
 
-  const baton = browser.locator("article.baton").filter({ hasText: frontend.name });
+  const baton = browser.locator(".handoff").filter({ hasText: frontend.name });
   await expect(baton).toBeVisible({ timeout: 30_000 });
   await expect(baton).toContainText(frontend.name);
   await app.screenshot("baton-working");

@@ -128,6 +128,8 @@ import {
   BotsStopAllResult,
   BotsReactInput,
   BotsMarkReadInput,
+  BotsAddRuleInput,
+  BotsRemoveRuleInput,
   BotMessageReactions,
   BotsSubscribeInput,
   BotsSuggestInput,
@@ -3172,6 +3174,16 @@ export const WsBotsMarkReadRpc = Rpc.make(WS_METHODS.botsMarkRead, {
   success: Bot,
   error: WsRpcError,
 });
+export const WsBotsAddRuleRpc = Rpc.make(WS_METHODS.botsAddRule, {
+  payload: BotsAddRuleInput,
+  success: Bot,
+  error: WsRpcError,
+});
+export const WsBotsRemoveRuleRpc = Rpc.make(WS_METHODS.botsRemoveRule, {
+  payload: BotsRemoveRuleInput,
+  success: Bot,
+  error: WsRpcError,
+});
 export const WsSubscribeBotsEventsRpc = Rpc.make(WS_METHODS.subscribeBotsEvents, {
   payload: BotsSubscribeInput,
   success: BotStreamEvent,
@@ -3196,5 +3208,7 @@ export const WsBotsRpcGroup = RpcGroup.make(
   WsBotsStopAllRpc,
   WsBotsReactRpc,
   WsBotsMarkReadRpc,
+  WsBotsAddRuleRpc,
+  WsBotsRemoveRuleRpc,
   WsSubscribeBotsEventsRpc,
 );

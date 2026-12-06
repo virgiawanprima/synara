@@ -1,16 +1,18 @@
 // FILE: synbotActions.ts
 // Purpose: SynBot's one-shot actions, shared by the sidebar (its foot and a bot's menu), the bot
 //          sheet, the bot chat and the desktop app menu: pin a bot, stop one bot or all of them,
-//          remove a bot, mark a bot read or unread, react to a message.
+//          remove a bot, mark a bot read or unread, react to a message, make a command approval a
+//          bot's rule or remove one.
 //          Each applies the server's answer to the store and reports failures in a toast. Stop
 //          all and Remove ask first, always in SynBot's own confirmation (SynbotConfirmDialog
 //          renders the question kept here), whichever surface asked.
 // Layer: SynBot client actions (I/O through the native API)
 // Exports: setBotPinned, stopBots, removeBot, setBotUnread, markBotReadSoon, reactToMessage,
+//          addBotRule, removeBotRule,
 //          useSynbotConfirm, SynbotConfirmRequest, askToStopAllBots, askToRemoveBot,
 //          cancelSynbotConfirm, confirmSynbotAction
 
-import type { Bot, ProjectId, ThreadId } from "@synara/contracts";
+import type { ApprovalRequestId, Bot, ProjectId, ThreadId } from "@synara/contracts";
 import { create } from "zustand";
 
 import { toastManager } from "~/components/ui/toast";
@@ -155,6 +157,47 @@ export async function reactToMessage(input: {
     toastManager.add({
       type: "error",
       title: t("synbot:reactionFailed"),
+      description: messageOf(error),
+    });
+  }
+}
+
+/**
+ * "Always allow for <bot>" on a pending command approval: the server keeps the request's exact
+ * command as the bot's rule. Resolves true once it is kept (the caller then approves the request
+ * as usual); a refusal is reported in a toast and resolves false.
+ */
+export async function addBotRule(input: {
+  readonly threadId: ThreadId;
+  readonly requestId: ApprovalRequestId;
+}): Promise<boolean> {
+  const api = readNativeApi();
+  if (!api) return false;
+  try {
+    const bot = await api.bots.addRule(input);
+    useSynbotStore.getState().applyEvent({ type: "bot-upserted", bot });
+    return true;
+  } catch (error) {
+    toastManager.add({
+      type: "error",
+      title: t("synbot:ruleAddFailed"),
+      description: messageOf(error),
+    });
+    return false;
+  }
+}
+
+/** Removes `bot`'s rule for `command` (it asks again); a failure is reported in a toast. */
+export async function removeBotRule(bot: Pick<Bot, "id">, command: string): Promise<void> {
+  const api = readNativeApi();
+  if (!api) return;
+  try {
+    const next = await api.bots.removeRule({ botId: bot.id, command });
+    useSynbotStore.getState().applyEvent({ type: "bot-upserted", bot: next });
+  } catch (error) {
+    toastManager.add({
+      type: "error",
+      title: t("synbot:ruleRemoveFailed"),
       description: messageOf(error),
     });
   }

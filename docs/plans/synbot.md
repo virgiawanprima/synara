@@ -35,6 +35,7 @@ spawn tasks in isolated worktrees, report back when the work is done, and give o
 | Scope                    | Guides routing and is told to the bot; a task that touched files outside the scope shows a warning, never blocks.                                                                                                                                                                                           |
 | Creation                 | Templates (Frontend, Backend, QA, Docs, iOS, the three-bot crew), pinned skills, project-scan suggestions, proposals from use ("Save as a bot?"), and adding a folder that is not a Synara project yet (offers `git init` when needed).                                                                     |
 | Autonomy                 | Per bot, default `auto`. `ask` turns an incoming delegation into a Start / Not now card.                                                                                                                                                                                                                    |
+| Approval rules           | "Always allow for <bot>" on a command approval keeps that exact command (trimmed only) for the bot; later requests in its chat or tasks are approved once, with a line in the thread. Codex and Claude command approvals only, never file, network, MCP or tool requests. Removed from the bot sheet.       |
 | Merge proof              | Off by default (Settings). When on: Merge enabled only with required checks green on the current head and the PR up to date with its base (behind → update branch, wait, ask); red flags always shown; merge only from the user's press.                                                                    |
 | Periodic check-ins       | Out of v1. Wakes are event-driven only (the Hubs machinery).                                                                                                                                                                                                                                                |
 | Long threads             | Provider compaction.                                                                                                                                                                                                                                                                                        |
@@ -57,6 +58,8 @@ from_turn_id, to_project_id, to_thread_id, message_id, brief, source_messages_js
 result_summary, created_at, started_at, settled_at)`.
 - `bot_settings(singleton)`: recap mode, control without asking, merge proof, max parallel tasks,
   fresh-start marker.
+- `bot_approval_rules(project_id, request_kind 'command', command, created_at)` (migration 149):
+  one row per bot and exact command.
 
 ### Server
 

@@ -78,9 +78,10 @@ test("Stop all with two hand-offs in flight stops both and wakes nobody afterwar
     "slow-b": "cancelled",
   });
   for (const bot of [slowA!, slowB!]) {
-    await expect(
-      browser.locator("article.baton").filter({ hasText: bot.name }).last(),
-    ).toContainText("Stopped", { timeout: 30_000 });
+    await expect(browser.locator(".handoff").filter({ hasText: bot.name }).last()).toContainText(
+      "Stopped",
+      { timeout: 30_000 },
+    );
   }
 
   // Wait out more than one settle sweep.

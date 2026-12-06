@@ -1,7 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ApprovalRequestId,
   BOT_CARD_RESOLVED_ACTIVITY_KIND,
+  BOT_RULE_ALLOWED_ACTIVITY_KIND,
   BOT_DELEGATION_MESSAGE_PREFIX,
   BotCard,
   BOT_REPORT_MESSAGE_PREFIX,
@@ -1710,3 +1712,250 @@ it.effect("removing a bot drops its chat's reactions and read mark", () => {
     assert.isNull(yield* repository.getReadMark(FRONTEND.projectId));
   }).pipe(Effect.provide(makeLayer(world)));
 });
+
+// ── Approval rules ───────────────────────────────────────────────────
+
+/** A Codex command approval, as its `request.opened` event carries it. */
+const codexCommand = (threadId: ThreadId, requestId: string, command: string) => ({
+  threadId,
+  requestId,
+  provider: "codex",
+  requestType: "command_execution_approval",
+  args: { threadId: "codex-thread", turnId: "codex-turn", itemId: "item-1", command, cwd: "/repo" },
+});
+
+const approvalAnswers = (world: World) =>
+  world.dispatched.filter(
+    (command): command is Extract<OrchestrationCommand, { type: "thread.approval.respond" }> =>
+      command.type === "thread.approval.respond",
+  );
+
+const ruleLines = (world: World) =>
+  world.dispatched.flatMap((command) =>
+    command.type === "thread.activity.append" &&
+    command.activity.kind === BOT_RULE_ALLOWED_ACTIVITY_KIND
+      ? [command]
+      : [],
+  );
+
+it.effect("Always allow keeps the exact command as the bot's rule, from the request itself", () => {
+  const world = makeWorld();
+  return Effect.gen(function* () {
+    yield* seed;
+    const bots = yield* BotService;
+    const requestId = ApprovalRequestId.makeUnsafe("req-1");
+    yield* bots.noteApprovalOpened(codexCommand(FRONTEND.threadId, "req-1", "  bun run test \n"));
+    yield* bots.noteApprovalRequested({
+      threadId: FRONTEND.threadId,
+      requestId,
+      turnId: TurnId.makeUnsafe("turn-1"),
+    });
+    // No rule yet: the request asks the user.
+    assert.lengthOf(approvalAnswers(world), 0);
+
+    const bot = yield* bots.addRule({ threadId: FRONTEND.threadId, requestId });
+    assert.deepStrictEqual(
+      bot.rules?.map((rule) => [rule.kind, rule.command]),
+      [["command", "bun run test"]],
+    );
+    // Making the rule does not answer the request; the user's own approval does.
+    assert.lengthOf(approvalAnswers(world), 0);
+    // Other bots have none, and the snapshot carries them.
+    const snapshot = yield* bots.snapshot();
+    assert.deepStrictEqual(snapshot.bots.find((entry) => entry.id === QA.projectId)?.rules, []);
+    assert.lengthOf(snapshot.bots.find((entry) => entry.id === FRONTEND.projectId)?.rules ?? [], 1);
+
+    // Only a request the provider raised can become a rule: never a made-up id.
+    const unknown = yield* Effect.flip(
+      bots.addRule({ threadId: FRONTEND.threadId, requestId: ApprovalRequestId.makeUnsafe("x") }),
+    );
+    assert.strictEqual(unknown.code, "invalid");
+
+    const removed = yield* bots.removeRule({ botId: FRONTEND.projectId, command: "bun run test" });
+    assert.deepStrictEqual(removed.rules, []);
+  }).pipe(Effect.provide(makeLayer(world)));
+});
+
+it.effect("a rule approves its exact command once, in the bot's chat and its tasks", () => {
+  const world = makeWorld();
+  return Effect.gen(function* () {
+    yield* seed;
+    const repository = yield* BotRepository;
+    yield* repository.addRule({
+      projectId: FRONTEND.projectId,
+      kind: "command",
+      command: "bun run test",
+      createdAt: now,
+    });
+    const worker = ThreadId.makeUnsafe("worker-frontend");
+    yield* (yield* HubWorkRepository).submit({
+      projectId: FRONTEND.projectId,
+      requestId: "frontend-work",
+      scopeKey: "frontend-source",
+      fingerprint: "frontend-plan",
+      records: [frontendTask("work-1", 0, "working", worker)],
+    });
+    const bots = yield* BotService;
+
+    // The activity first, then the provider's request (either order works).
+    yield* bots.noteApprovalRequested({
+      threadId: FRONTEND.threadId,
+      requestId: ApprovalRequestId.makeUnsafe("req-chat"),
+      turnId: TurnId.makeUnsafe("turn-chat"),
+      lifecycleGeneration: "gen-1",
+    });
+    yield* bots.noteApprovalOpened(codexCommand(FRONTEND.threadId, "req-chat", "bun run test"));
+    // A task thread of the same bot: provider request first.
+    yield* bots.noteApprovalOpened(codexCommand(worker, "req-task", " bun run test"));
+    yield* bots.noteApprovalRequested({
+      threadId: worker,
+      requestId: ApprovalRequestId.makeUnsafe("req-task"),
+      turnId: TurnId.makeUnsafe("turn-task"),
+    });
+    // Repeated events answer nothing twice.
+    yield* bots.noteApprovalRequested({
+      threadId: worker,
+      requestId: ApprovalRequestId.makeUnsafe("req-task"),
+      turnId: TurnId.makeUnsafe("turn-task"),
+    });
+
+    const answers = approvalAnswers(world);
+    assert.deepStrictEqual(
+      answers.map((answer) => [answer.threadId, answer.requestId, answer.decision]),
+      [
+        [FRONTEND.threadId, "req-chat", "accept"],
+        [worker, "req-task", "accept"],
+      ],
+    );
+    assert.strictEqual(answers[0]!.lifecycleGeneration, "gen-1");
+    const lines = ruleLines(world);
+    assert.deepStrictEqual(
+      lines.map((line) => [line.threadId, line.activity.summary, line.activity.turnId]),
+      [
+        [FRONTEND.threadId, "Allowed by a rule: bun run test", "turn-chat"],
+        [worker, "Allowed by a rule: bun run test", "turn-task"],
+      ],
+    );
+  }).pipe(Effect.provide(makeLayer(world)));
+});
+
+it.effect("a rule never answers another command, kind, provider, bot or thread", () => {
+  const world = makeWorld();
+  return Effect.gen(function* () {
+    yield* seed;
+    const repository = yield* BotRepository;
+    yield* repository.addRule({
+      projectId: FRONTEND.projectId,
+      kind: "command",
+      command: "bun run test",
+      createdAt: now,
+    });
+    const bots = yield* BotService;
+    const ask = (
+      threadId: ThreadId,
+      requestId: string,
+      opened: { readonly provider: string; readonly requestType: string; readonly args: unknown },
+    ) =>
+      Effect.gen(function* () {
+        yield* bots.noteApprovalOpened({ ...opened, threadId, requestId });
+        yield* bots.noteApprovalRequested({
+          threadId,
+          requestId: ApprovalRequestId.makeUnsafe(requestId),
+          turnId: null,
+        });
+      });
+    const codex = (command: string) => codexCommand(FRONTEND.threadId, "", command);
+    // Not exactly the command: a prefix, an extension, a different spacing inside, a glob.
+    yield* ask(FRONTEND.threadId, "r1", codex("bun run test && rm -rf /"));
+    yield* ask(FRONTEND.threadId, "r2", codex("bun run"));
+    yield* ask(FRONTEND.threadId, "r3", codex("bun  run test"));
+    yield* ask(FRONTEND.threadId, "r4", codex("bun run tes*"));
+    // The same command asking for network access is more than the command.
+    yield* ask(FRONTEND.threadId, "r5", {
+      ...codex("bun run test"),
+      args: { command: "bun run test", networkApprovalContext: { host: "example.com" } },
+    });
+    // Not a command approval.
+    yield* ask(FRONTEND.threadId, "r6", {
+      ...codex("bun run test"),
+      requestType: "file_change_approval",
+    });
+    // A provider whose request does not carry the exact command.
+    yield* ask(FRONTEND.threadId, "r7", {
+      ...codex("bun run test"),
+      provider: "opencode",
+      args: { command: "bun run test" },
+    });
+    // Another bot's chat, and a thread no bot owns.
+    yield* ask(QA.threadId, "r8", codex("bun run test"));
+    yield* ask(ThreadId.makeUnsafe("thread-plain"), "r9", codex("bun run test"));
+    assert.lengthOf(approvalAnswers(world), 0);
+    assert.lengthOf(ruleLines(world), 0);
+
+    // A request the user made a rule from is theirs to answer, also when it is seen again.
+    yield* bots.noteApprovalOpened(codexCommand(QA.threadId, "r10", "bun run lint"));
+    yield* bots.noteApprovalRequested({
+      threadId: QA.threadId,
+      requestId: ApprovalRequestId.makeUnsafe("r10"),
+      turnId: null,
+    });
+    yield* bots.addRule({ threadId: QA.threadId, requestId: ApprovalRequestId.makeUnsafe("r10") });
+    yield* bots.noteApprovalRequested({
+      threadId: QA.threadId,
+      requestId: ApprovalRequestId.makeUnsafe("r10"),
+      turnId: null,
+    });
+    assert.lengthOf(approvalAnswers(world), 0);
+
+    // An answered request is forgotten: it can no longer become a rule.
+    yield* bots.noteApprovalResolved({ threadId: FRONTEND.threadId, requestId: "r2" });
+    const answered = yield* Effect.flip(
+      bots.addRule({ threadId: FRONTEND.threadId, requestId: ApprovalRequestId.makeUnsafe("r2") }),
+    );
+    assert.strictEqual(answered.code, "invalid");
+    // Nor can a request that never qualified.
+    const network = yield* Effect.flip(
+      bots.addRule({ threadId: FRONTEND.threadId, requestId: ApprovalRequestId.makeUnsafe("r5") }),
+    );
+    assert.strictEqual(network.code, "invalid");
+  }).pipe(Effect.provide(makeLayer(world)));
+});
+
+it.effect(
+  "removing a rule makes its command ask again, and removing the bot drops its rules",
+  () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      yield* seed;
+      const repository = yield* BotRepository;
+      yield* repository.addRule({
+        projectId: FRONTEND.projectId,
+        kind: "command",
+        command: "bun run test",
+        createdAt: now,
+      });
+      const bots = yield* BotService;
+      yield* bots.removeRule({ botId: FRONTEND.projectId, command: "bun run test" });
+      yield* bots.noteApprovalOpened(codexCommand(FRONTEND.threadId, "r1", "bun run test"));
+      yield* bots.noteApprovalRequested({
+        threadId: FRONTEND.threadId,
+        requestId: ApprovalRequestId.makeUnsafe("r1"),
+        turnId: null,
+      });
+      assert.lengthOf(approvalAnswers(world), 0);
+
+      yield* bots.addRule({
+        threadId: FRONTEND.threadId,
+        requestId: ApprovalRequestId.makeUnsafe("r1"),
+      });
+      assert.lengthOf(yield* repository.listRules(FRONTEND.projectId), 1);
+      yield* bots.remove({ id: FRONTEND.projectId });
+      assert.deepStrictEqual(yield* repository.listRules(FRONTEND.projectId), []);
+
+      const gone = yield* Effect.flip(
+        bots.removeRule({ botId: ProjectId.makeUnsafe("bot-gone"), command: "bun run test" }),
+      );
+      assert.strictEqual(gone.code, "not-found");
+    }).pipe(Effect.provide(makeLayer(world)));
+  },
+);

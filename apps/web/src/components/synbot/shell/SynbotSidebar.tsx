@@ -3,8 +3,9 @@
 //          PinnedTiles.tsx, ConversationRow.tsx and SidebarFoot.tsx): SynBot with its star and
 //          the pinned bots as tiles three to a row (an amber dot while one waits for the user, a
 //          blue one while it works, else Synara's unread dot while it has something unread);
-//          "My bots", a row per other bot with its face, name, time and a status line (its last
-//          word, "Waiting for you", or its work) ending in the same dots. A bot's actions
+//          a row per other bot with its face, name and a status line (its last word, "Waiting
+//          for you", or its work) ending in the same dots; "More unreads" floats at the foot
+//          while an unread row is out of view below. A bot's actions
 //          (Open, Edit, Pin or Unpin, Mark as read or unread, Stop while it works, Remove) open
 //          in Synara's context menu
 //          (native on desktop) from a right-click, the keyboard's menu key or the row's "…"
@@ -19,21 +20,22 @@ import { useSearch } from "@tanstack/react-router";
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 
-import { useAppSettings } from "~/appSettings";
-import { useNowMs } from "~/hooks/useNowMs";
-import { getFormatLocale, useTranslation } from "~/i18n";
+import { useTranslation } from "~/i18n";
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";
 import { AddPlusIcon, EllipsisIcon } from "~/lib/icons";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
-import { latestBotPreview, listTime } from "~/synbot/botPreview.logic";
+import { latestBotPreview } from "~/synbot/botPreview.logic";
 import { isBotUnread, latestBotReplyAt } from "~/synbot/botUnread.logic";
 import {
   askToRemoveBot,
@@ -64,9 +66,6 @@ import { useOpenBot } from "../synbotNav";
 import { useBotStatusLine } from "../useBotStatusLine";
 import { useBotUnread } from "../useBotUnread";
 import "./shell.css";
-
-/** Short times are read again this often. */
-const TIME_CHECK_MS = 60_000;
 
 /** Placeholder rows while the bots load. */
 const SKELETON_ROWS = 3;
@@ -250,7 +249,6 @@ function Tile({
 function ConversationRow({
   face,
   title,
-  time,
   status,
   tone,
   unread,
@@ -261,7 +259,6 @@ function ConversationRow({
 }: {
   readonly face: ReactNode;
   readonly title: string;
-  readonly time: string | null;
   readonly status: string;
   readonly tone: DotTone;
   /** Something new since the user last read the chat (or they marked it unread). */
@@ -273,7 +270,10 @@ function ConversationRow({
 }) {
   const { t } = useTranslation();
   return (
-    <div className={`conversation${selected ? " conversation--selected" : ""}`}>
+    <div
+      className={`conversation${selected ? " conversation--selected" : ""}`}
+      data-unread={unread && tone !== "attention" && tone !== "active" ? "" : undefined}
+    >
       <button
         type="button"
         className="conversation__main"
@@ -283,10 +283,7 @@ function ConversationRow({
       >
         {face}
         <span className="conversation__text">
-          <span className="conversation__top">
-            <span className="conversation__title">{title}</span>
-            {time ? <span className="conversation__time">{time}</span> : null}
-          </span>
+          <span className="conversation__title">{title}</span>
           {/* The last word alone (HoloBot's list); a dot on the right only when the bot is
               working or waiting for you, else Synara's unread dot when it has news. */}
           <span className={`conversation__status conversation__status--${tone}`}>
@@ -294,7 +291,10 @@ function ConversationRow({
             {tone === "attention" || tone === "active" ? (
               <Dot tone={tone} small />
             ) : unread ? (
-              <SidebarUnreadCompletionGlyph label={t("synbot:unread")} />
+              <SidebarUnreadCompletionGlyph
+                className="conversation__unread"
+                label={t("synbot:unread")}
+              />
             ) : null}
           </span>
         </span>
@@ -307,16 +307,13 @@ function ConversationRow({
 const BotRow = memo(function BotRow({
   bot,
   selected,
-  now,
   onMenu,
 }: {
   readonly bot: Bot;
   readonly selected: boolean;
-  readonly now: number;
   readonly onMenu: (bot: Bot, at: { x: number; y: number }) => void;
 }) {
   const { t } = useTranslation();
-  const { settings } = useAppSettings();
   const openBot = useOpenBot();
   const statusLine = useBotStatusLine();
   const data = useSynbotStore((store) => store.data);
@@ -329,12 +326,6 @@ const BotRow = memo(function BotRow({
   const previewText = useStore(
     (state) => latestBotPreview(state, bot.threadId, briefOf)?.text ?? null,
   );
-  const previewAt = useStore(
-    (state) =>
-      latestBotPreview(state, bot.threadId, briefOf)?.at ??
-      state.threadShellById?.[bot.threadId]?.updatedAt ??
-      null,
-  );
   const waiting = bot.status === "waiting";
   const busy = bot.status === "working";
   const unread = useBotUnread(bot);
@@ -344,19 +335,10 @@ const BotRow = memo(function BotRow({
       ? t("synbot:waitingOnYouLine", { line: previewText })
       : t("synbot:status_waiting")
     : line;
-  const time = previewAt
-    ? listTime(
-        previewAt,
-        now,
-        getFormatLocale(),
-        settings.timestampFormat === "locale" ? undefined : settings.timestampFormat === "12-hour",
-      )
-    : null;
   return (
     <ConversationRow
       face={<BotFace bot={bot} size="row" mood={botMood(bot.status)} />}
       title={bot.name}
-      time={time}
       status={status}
       tone={waiting ? "attention" : busy ? "active" : "muted"}
       unread={unread}
@@ -389,16 +371,22 @@ function SkeletonRows({ label }: { readonly label: string }) {
   );
 }
 
+/** The nearest ancestor that scrolls: Synara's sidebar scroll, where the panel sits. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  let view = el?.parentElement ?? null;
+  while (view && !/(auto|scroll)/.test(getComputedStyle(view).overflowY)) {
+    view = view.parentElement;
+  }
+  return view;
+}
+
 /** The panel sits in Synara's scrolling sidebar: it is at least as tall as the scroll's view,
  * so the foot rests at the bottom as HoloBot's does. */
 function useFillScrollView() {
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = root.current;
-    let view = el?.parentElement ?? null;
-    while (view && !/(auto|scroll)/.test(getComputedStyle(view).overflowY)) {
-      view = view.parentElement;
-    }
+    const view = scrollParent(el);
     if (!el || !view) return;
     const scroller = view;
     const fit = () => {
@@ -413,6 +401,46 @@ function useFillScrollView() {
   return root;
 }
 
+/** The first unread row below the sidebar's view, if any: "More unreads" scrolls to it. */
+function useUnreadBelow(root: RefObject<HTMLDivElement | null>): (() => void) | null {
+  const [below, setBelow] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    const view = scrollParent(el);
+    if (!el || !view) return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const bottom = view.getBoundingClientRect().bottom;
+      const rows = el.querySelectorAll<HTMLElement>(".conversation[data-unread]");
+      let next: HTMLElement | null = null;
+      for (const row of rows) {
+        if (row.getBoundingClientRect().top >= bottom - 8) {
+          next = row;
+          break;
+        }
+      }
+      setBelow(next);
+    };
+    const schedule = () => {
+      if (frame === 0) frame = requestAnimationFrame(check);
+    };
+    schedule();
+    view.addEventListener("scroll", schedule, { passive: true });
+    const resize = new ResizeObserver(schedule);
+    resize.observe(view);
+    const mutations = new MutationObserver(schedule);
+    mutations.observe(el, { subtree: true, childList: true, attributeFilter: ["data-unread"] });
+    return () => {
+      if (frame !== 0) cancelAnimationFrame(frame);
+      view.removeEventListener("scroll", schedule);
+      resize.disconnect();
+      mutations.disconnect();
+    };
+  }, [root]);
+  return below ? () => below.scrollIntoView({ block: "center", behavior: "smooth" }) : null;
+}
+
 /** Reloads SynBot after a failed load. */
 function retryLoad() {
   restartSynbotLiveSync();
@@ -422,11 +450,11 @@ function retryLoad() {
 export function SynbotSidebar() {
   const { t } = useTranslation();
   const root = useFillScrollView();
+  const showMoreUnreads = useUnreadBelow(root);
   const search = useSearch({ strict: false }) as { readonly bot?: string };
   const status = useSynbotStore((store) => store.status);
   const data = useSynbotStore((store) => store.data);
   const openCreate = useBotEditor((store) => store.openCreate);
-  const now = useNowMs(true, TIME_CHECK_MS);
   const showMenu = useBotMenu();
   const { main, pinned, others } = orderedBots(data.bots);
   // The page shows the same bot: a stale `?bot=` highlights SynBot, as the page opens it.
@@ -462,14 +490,12 @@ export function SynbotSidebar() {
         ) : null}
         <div className="sidebar__scroll">
           <nav className="conversations" aria-label={t("synbot:myBots")}>
-            <h2 className="sidebar__section">{t("synbot:myBots")}</h2>
             {others.length > 0 ? (
               others.map((bot) => (
                 <BotRow
                   key={bot.id}
                   bot={bot}
                   selected={activeBotId === bot.id}
-                  now={now}
                   onMenu={showMenu}
                 />
               ))
@@ -483,6 +509,12 @@ export function SynbotSidebar() {
             )}
           </nav>
         </div>
+        {showMoreUnreads ? (
+          <button type="button" className="sidebar__more-unreads" onClick={showMoreUnreads}>
+            <Icon name="arrow-down" size="sm" />
+            {t("synbot:moreUnreads")}
+          </button>
+        ) : null}
         {stoppable ? (
           <footer className="sidebar__foot">
             <CapsuleButton kind="ghost" compact onClick={askToStopAllBots}>

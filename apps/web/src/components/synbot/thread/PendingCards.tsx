@@ -2,7 +2,8 @@
 // Purpose: What the bot's thread waits on the user for, as HoloBot's ask cards at its end: a
 //          pending tool approval as a choice card answered through respondToThreadApproval, with
 //          Synara's own approval panel's wording, Computer scopes, answers and parsed request
-//          (the file, the command, the tool's parameters), and "1/3" when more wait; and a
+//          (the file, the command, the tool's parameters), "Always allow for <bot>" after Approve
+//          on a command the bot's rules can hold, and "1/3" when more wait; and a
 //          pending question (`ask_user`) as HoloBot's QuestionCard: a page per question,
 //          lettered answers with their descriptions (one to pick, or several: "Choose all that
 //          apply" then Next or Done), Back between pages, dots for where it is, × to skip them
@@ -12,16 +13,18 @@
 // Layer: SynBot thread UI
 // Exports: ApprovalCard, QuestionCard
 
-import type { ProviderApprovalDecision } from "@synara/contracts";
+import type { ProviderApprovalDecision, ThreadId } from "@synara/contracts";
 import { pendingRequestInstanceKey } from "@synara/shared/threadSummary";
 import { useRef } from "react";
 
 import { useTranslation } from "~/i18n";
 import type { PendingApproval } from "~/session-logic";
+import { addBotRule } from "~/synbot/synbotActions";
 
 import { CapsuleButton, IconButton } from "../kit/controls";
 import { letterKeyHandler } from "./cardKeys";
 import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
+import { useBotRuleOffer } from "./useBotRuleOffer";
 import type { ChatTranscriptSlotInput } from "../../chat/chatTranscriptSlot";
 import {
   ApprovalDetail,
@@ -30,15 +33,21 @@ import {
   parseApprovalDetail,
 } from "../../chat/ComposerPendingApprovalPanel";
 
+/** The row that makes the command the bot's rule, then approves it. */
+const RULE_ROW_ID = "synbot-rule";
+
 export function ApprovalCard({
   approval,
   pendingCount,
   pending,
+  threadId,
 }: {
   readonly approval: PendingApproval;
   /** How many approvals wait (this one is the first). */
   readonly pendingCount: number;
   readonly pending: ChatTranscriptSlotInput;
+  /** The bot thread it waits in (offers "Always allow for <bot>" on a command). */
+  readonly threadId?: ThreadId;
 }) {
   const { t } = useTranslation();
   const key = pendingRequestInstanceKey(approval.requestId, approval.lifecycleGeneration);
@@ -48,16 +57,47 @@ export function ApprovalCard({
   const attempt = JSON.stringify([key, approval.responseAttemptKey ?? null]);
   const parsed = parseApprovalDetail(approval.detail);
   const toolName = approval.approvalScope ? null : (approval.toolName ?? parsed.tool);
-  const rows: ChoiceRow[] = approvalActionsFor(approval).map((action) => ({
-    id: action.decision,
-    label: t(action.labelKey),
-    detail: t(action.descriptionKey),
-    primary: action.tone === "primary",
-    danger: action.tone === "destructive",
-  }));
+  const ruleBot = useBotRuleOffer(threadId, approval);
+  const rows: ChoiceRow[] = approvalActionsFor(approval).flatMap((action) => {
+    const row: ChoiceRow = {
+      id: action.decision,
+      label: t(action.labelKey),
+      detail: t(action.descriptionKey),
+      primary: action.tone === "primary",
+      danger: action.tone === "destructive",
+    };
+    return ruleBot && action.decision === "accept"
+      ? [
+          row,
+          {
+            id: RULE_ROW_ID,
+            label: t("synbot:ruleAllowAlways", { name: ruleBot.name }),
+            detail: t("synbot:ruleAllowAlwaysDesc"),
+          },
+        ]
+      : [row];
+  });
   const respond = (row: ChoiceRow) => {
     if (responding || sent.current === attempt) return;
     sent.current = attempt;
+    if (row.id === RULE_ROW_ID) {
+      // The rule first: approving only once it is kept, so a refused rule leaves the card open.
+      void (async () => {
+        if (!threadId || !(await addBotRule({ threadId, requestId: approval.requestId }))) {
+          if (sent.current === attempt) sent.current = null;
+          return;
+        }
+        await pending.onRespondToApproval(
+          approval.requestId,
+          "accept",
+          approval.lifecycleGeneration,
+          approval.requestKind,
+        );
+      })().catch(() => {
+        if (sent.current === attempt) sent.current = null;
+      });
+      return;
+    }
     void pending
       .onRespondToApproval(
         approval.requestId,

@@ -208,6 +208,11 @@ interface ChatMarkdownProps {
    */
   shareParse?: boolean | undefined;
   onOpenThread?: ((threadId: ThreadId) => void) | undefined;
+  /**
+   * Draws a thread link in place of the default underlined button (SynBot draws a bot's
+   * thread as its face and name). Returning null keeps the default.
+   */
+  renderThreadLink?: ((threadId: ThreadId, label: ReactNode) => ReactNode) | undefined;
   /** Terminal selections rendered as inline chips inside user-message markdown. */
   terminalContexts?: ReadonlyArray<ParsedTerminalContextEntry> | undefined;
   /**
@@ -1602,6 +1607,7 @@ interface MarkdownRenderContextValue {
   mentionReferences: ChatMarkdownProps["mentionReferences"];
   onImageExpand: ChatMarkdownProps["onImageExpand"];
   onOpenThread: ChatMarkdownProps["onOpenThread"];
+  renderThreadLink: ChatMarkdownProps["renderThreadLink"];
   onTaskToggle: ChatMarkdownProps["onTaskToggle"];
   resolvedTheme: ReturnType<typeof useTheme>["resolvedTheme"];
   terminalContexts: ChatMarkdownProps["terminalContexts"];
@@ -1665,6 +1671,7 @@ const MARKDOWN_COMPONENTS: Components = {
       knownAbsoluteFilePaths,
       resolvedTheme,
       onOpenThread,
+      renderThreadLink,
     } = context;
     const linkedContext = useMemo(
       () => ({ ...context, onImageExpand: undefined, isInsideLink: true }),
@@ -1683,6 +1690,10 @@ const MARKDOWN_COMPONENTS: Components = {
       : restoredHref?.startsWith("synara://thread/")
         ? decodeSynaraThreadLinkTarget(restoredHref.slice("synara://thread/".length))
         : null;
+    const customThreadLink = threadHref
+      ? (renderThreadLink?.(ThreadId.makeUnsafe(threadHref), linkedChildren) ?? null)
+      : null;
+    if (customThreadLink !== null) return customThreadLink;
     if (threadHref && onOpenThread) {
       return (
         <button
@@ -2064,6 +2075,7 @@ function ChatMarkdown({
   mentionReferences,
   terminalContexts,
   onOpenThread,
+  renderThreadLink,
   parseHtml: parseHtmlProp,
   shareParse: shareParseProp,
 }: ChatMarkdownProps) {
@@ -2265,6 +2277,7 @@ function ChatMarkdown({
       mentionReferences,
       onImageExpand,
       onOpenThread,
+      renderThreadLink,
       onTaskToggle,
       resolvedTheme,
       terminalContexts,
@@ -2281,6 +2294,7 @@ function ChatMarkdown({
       mentionReferences,
       onImageExpand,
       onOpenThread,
+      renderThreadLink,
       onTaskToggle,
       resolvedTheme,
       terminalContexts,

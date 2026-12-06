@@ -15,7 +15,9 @@ import {
   applyBotStreamEvent,
   botByThreadId,
   delegationsTouchingThread,
+  offersBotRule,
   orderedBots,
+  ruleBotForThread,
   selectedBot,
   synbotHasStoppableWork,
   synbotNeedsYouCount,
@@ -216,5 +218,45 @@ describe("altoGrantRetry", () => {
     // Losing Alto and getting it back allows one more.
     retried = altoGrantRetry({ granted: false, subscriptionRequired: true, retried }).retried;
     expect(altoGrantRetry({ granted: true, subscriptionRequired: true, retried }).retry).toBe(true);
+  });
+});
+
+describe("ruleBotForThread", () => {
+  const withRules = bot({ rules: [] });
+  const data = {
+    ...EMPTY_SYNBOT_DATA,
+    bots: [withRules],
+    tasks: [
+      {
+        botId: ProjectId.makeUnsafe("bot-a"),
+        task: task({ workerThreadId: ThreadId.makeUnsafe("worker-a") }),
+      },
+    ],
+  };
+
+  it("is the bot of its chat or of a task running in the thread", () => {
+    expect(ruleBotForThread(data, "thread-a")?.id).toBe("bot-a");
+    expect(ruleBotForThread(data, "worker-a")?.id).toBe("bot-a");
+  });
+
+  it("is nothing for other threads and for hosts that predate rules", () => {
+    expect(ruleBotForThread(data, "thread-other")).toBeNull();
+    expect(ruleBotForThread(data, null)).toBeNull();
+    expect(ruleBotForThread({ ...data, bots: [bot({})] }, "thread-a")).toBeNull();
+  });
+});
+
+describe("offersBotRule", () => {
+  it("offers only command approvals of providers that carry the exact command", () => {
+    expect(offersBotRule({ requestKind: "command" }, "codex")).toBe(true);
+    expect(offersBotRule({ requestKind: "command" }, "claudeAgent")).toBe(true);
+    expect(offersBotRule({ requestKind: "command" }, "opencode")).toBe(false);
+    expect(offersBotRule({ requestKind: "command" }, null)).toBe(false);
+    for (const requestKind of ["file-change", "file-read", "permissions", "tool"]) {
+      expect(offersBotRule({ requestKind }, "codex")).toBe(false);
+    }
+    expect(offersBotRule({ requestKind: "command", approvalScope: "computer-task" }, "codex")).toBe(
+      false,
+    );
   });
 });

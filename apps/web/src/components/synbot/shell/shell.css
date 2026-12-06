@@ -226,8 +226,7 @@
   padding: 0 var(--hb-gap-sm);
   box-sizing: border-box;
   font-size: var(--hb-text-sm);
-  font-weight: var(--hb-weight-medium);
-  color: var(--hb-soft-text);
+  color: var(--hb-text);
 }
 .hb .tile__label {
   min-width: 0;
@@ -282,7 +281,7 @@
   align-items: center;
   gap: calc(var(--app-density-row-gap, 0.5rem) + 4px);
   width: 100%;
-  padding: calc(var(--app-density-row-padding-y, 0.125rem) + 6px) 0.5rem;
+  padding: calc(var(--app-density-row-padding-y, 0.125rem) + 8px) 0.5rem;
   box-sizing: border-box;
 }
 .hb .conversation__main {
@@ -300,22 +299,22 @@
   right: 0.5rem;
   translate: 0 -50%;
 }
-/* The "…" takes the time's and the dot's place while it shows; on touch it always shows, so
-   the text leaves it room. */
-.hb .conversation:hover .conversation__time,
+/* The "…" takes the dot's place while it shows; on touch it always shows, so the text leaves
+   it room. */
 .hb .conversation:hover .conversation__status .hb-dot,
-.hb .conversation:focus-within .conversation__time,
-.hb .conversation:focus-within .conversation__status .hb-dot {
+.hb .conversation:hover .conversation__unread,
+.hb .conversation:focus-within .conversation__status .hb-dot,
+.hb .conversation:focus-within .conversation__unread {
   visibility: hidden;
 }
 @media (pointer: coarse) {
   .hb .conversation__main {
     padding-right: calc(0.5rem + 28px);
   }
-  .hb .conversation:hover .conversation__time,
   .hb .conversation:hover .conversation__status .hb-dot,
-  .hb .conversation:focus-within .conversation__time,
-  .hb .conversation:focus-within .conversation__status .hb-dot {
+  .hb .conversation:hover .conversation__unread,
+  .hb .conversation:focus-within .conversation__status .hb-dot,
+  .hb .conversation:focus-within .conversation__unread {
     visibility: visible;
   }
 }
@@ -329,25 +328,13 @@
 .hb .conversation--skeleton .conversation__text {
   gap: var(--hb-gap-sm);
 }
-.hb .conversation__top {
-  display: flex;
-  align-items: baseline;
-  gap: var(--hb-gap-sm);
-  min-width: 0;
-}
 .hb .conversation__title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--hb-text-md);
-  font-weight: var(--hb-weight-semibold);
-}
-.hb .conversation__time {
-  flex-shrink: 0;
-  font-size: var(--hb-text-xs);
-  color: var(--hb-muted);
+  font-weight: var(--hb-weight-medium);
 }
 .hb .conversation__status {
   display: flex;
@@ -392,4 +379,33 @@
 }
 .hb .sidebar__foot-spacer {
   flex: 1;
+}
+
+/* "More unreads": floats over the sidebar's foot while an unread row is out of view below. */
+.hb .sidebar__more-unreads {
+  position: sticky;
+  bottom: var(--hb-gap);
+  z-index: 1;
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: var(--hb-gap-xs);
+  margin-top: calc(-1 * (var(--hb-gap) + 28px));
+  height: 28px;
+  padding: 0 var(--hb-gap) 0 var(--hb-gap-sm);
+  border: 0;
+  border-radius: var(--hb-pill);
+  background: var(--color-text-accent);
+  color: white;
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  font-weight: var(--hb-weight-medium);
+  box-shadow: var(--hb-shadow-dialog);
+  cursor: pointer;
+  animation: hb-pop 160ms var(--hb-ease-out, ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb .sidebar__more-unreads {
+    animation: none;
+  }
 }

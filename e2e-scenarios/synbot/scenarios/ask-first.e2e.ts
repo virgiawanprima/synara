@@ -49,13 +49,15 @@ test("A bot that asks first waits for Start, and Not now wakes nobody", async ({
 
   await synbot.open();
   await synbot.send("ASK-ONE please");
-  const sent = browser.locator("article.baton").filter({ hasText: "ASK-ONE brief" });
+  // A hand-off is one line, "Messaged <bot>" (its brief shows in the exchange): the first one to
+  // the careful bot is ASK-ONE's, the last ASK-TWO's.
+  const sent = browser.locator(".handoff").filter({ hasText: careful.name }).first();
   await expect(sent).toContainText("Waiting for your Start", { timeout: 60_000 });
   await app.screenshot("synbot-side-waiting");
 
   // Start / Not now sit on the receiving bot's copy of the card.
   await synbot.open(careful);
-  const received = browser.locator("article.baton").filter({ hasText: "ASK-ONE brief" });
+  const received = browser.locator(".handoff").filter({ hasText: "SynBot" }).first();
   await expect(received).toBeVisible({ timeout: 30_000 });
   await app.screenshot("careful-side-waiting");
   await received.getByRole("button", "Not now").tap();
@@ -77,14 +79,15 @@ test("A bot that asks first waits for Start, and Not now wakes nobody", async ({
 
   // Start: the careful bot runs and SynBot recaps.
   await synbot.send("ASK-TWO please");
-  await expect(browser.locator("article.baton").filter({ hasText: "ASK-TWO brief" })).toContainText(
+  await expect(browser.locator(".handoff").filter({ hasText: careful.name }).last()).toContainText(
     "Waiting for your Start",
     { timeout: 60_000 },
   );
   await synbot.open(careful);
   await browser
-    .locator("article.baton")
-    .filter({ hasText: "ASK-TWO brief" })
+    .locator(".handoff")
+    .filter({ hasText: "SynBot" })
+    .last()
     .getByRole("button", "Start")
     .tap();
   await expect.poll(() => ranOn("ASK-TWO brief"), { timeout: 60_000 }).toBe(true);

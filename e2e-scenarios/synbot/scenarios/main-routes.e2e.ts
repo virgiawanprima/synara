@@ -81,7 +81,7 @@ test("The main SynBot hands the work to a bot, posts a one-line status, then one
 
   // The chat reads top to bottom: status, hand-off, report, recap.
   const status = screen.getByText(`${frontend.name} is on it.`).last();
-  const baton = browser.locator("article.baton").filter({ hasText: frontend.name }).last();
+  const baton = browser.locator(".handoff").filter({ hasText: frontend.name }).last();
   const report = browser.locator("article.report").filter({ hasText: frontend.name });
   await expect(report).toHaveCount(1);
   // Document order of the first element matching each [selector, text]; a null selector means
@@ -99,7 +99,7 @@ test("The main SynBot hands the work to a bot, posts a one-line status, then one
     },
     [
       [null, `${frontend.name} is on it.`],
-      ["article.baton", frontend.name],
+      [".handoff", frontend.name],
       ["article.report", frontend.name],
       [null, "Recap: ROUTE-1 button added"],
     ] as never,

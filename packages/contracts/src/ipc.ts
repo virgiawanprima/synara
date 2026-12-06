@@ -214,6 +214,8 @@ import type {
   BotsStopAllResult,
   BotsReactInput,
   BotsMarkReadInput,
+  BotsAddRuleInput,
+  BotsRemoveRuleInput,
   BotMessageReactions,
   BotsSuggestInput,
   BotsSuggestResult,
@@ -1814,6 +1816,8 @@ export interface NativeApi {
     stopAll: (input?: BotsStopAllInput) => Promise<BotsStopAllResult>;
     react: (input: BotsReactInput) => Promise<BotMessageReactions>;
     markRead: (input: BotsMarkReadInput) => Promise<Bot>;
+    addRule: (input: BotsAddRuleInput) => Promise<Bot>;
+    removeRule: (input: BotsRemoveRuleInput) => Promise<Bot>;
     onEvent: (callback: (event: BotStreamEvent) => void) => () => void;
   };
   automation: {

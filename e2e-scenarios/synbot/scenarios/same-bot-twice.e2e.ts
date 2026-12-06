@@ -33,8 +33,8 @@ test("Two hand-offs to the same bot in one request both settle and report once",
     { count: 2, timeoutMs: 60_000 },
   );
 
-  // A finished baton folds and hides its brief, so match the target's name.
-  const batons = browser.locator("article.baton").filter({ hasText: worker.name });
+  // A hand-off is a one-line "Messaged <bot>" (its brief shows in the exchange), so match the target's name.
+  const batons = browser.locator(".handoff").filter({ hasText: worker.name });
   await expect(batons).toHaveCount(2, { timeout: 30_000 });
   await new Promise((resolve) => setTimeout(resolve, 30_000));
   await app.screenshot("two-batons-after-30s");

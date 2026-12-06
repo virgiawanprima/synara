@@ -233,6 +233,16 @@
   font-size: var(--hb-text-md);
   font-weight: var(--hb-weight-medium);
 }
+/* A rule's command: exactly what runs, in the monospace face, wrapped anywhere. */
+.hb .bot-sheet__rule {
+  font-family: var(--hb-font-mono);
+  font-size: var(--hb-text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-height: 6lh;
+  overflow: auto;
+}
 .hb .bot-sheet__error {
   display: inline-flex;
   align-items: center;

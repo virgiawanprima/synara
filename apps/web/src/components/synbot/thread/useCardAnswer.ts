@@ -1,7 +1,7 @@
 // FILE: useCardAnswer.ts
 // Purpose: Answers a SynBot choice card through bots.cardAction: one answer at a time, the
 //          chosen option kept until the card's resolution arrives, a toast when it fails. Shared
-//          by the choice card and the hand-off (baton) card's Start / Not now (a baton without a
+//          by the choice card and the hand-off line's Start / Not now (a hand-off without a
 //          Start card passes null and never answers).
 // Layer: SynBot thread UI hook
 // Exports: useCardAnswer

@@ -126,6 +126,8 @@ import {
   BotsStopAllInput,
   BotsReactInput,
   BotsMarkReadInput,
+  BotsAddRuleInput,
+  BotsRemoveRuleInput,
   BotsSubscribeInput,
   BotsSuggestInput,
   BotsUpdateBranchInput,
@@ -621,6 +623,8 @@ export const WS_METHODS = {
   botsStopAll: "bots.stopAll",
   botsReact: "bots.react",
   botsMarkRead: "bots.markRead",
+  botsAddRule: "bots.addRule",
+  botsRemoveRule: "bots.removeRule",
   subscribeBotsEvents: "bots.subscribe",
 } as const;
 
@@ -1013,6 +1017,8 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.botsStopAll, BotsStopAllInput),
   tagRequestBody(WS_METHODS.botsReact, BotsReactInput),
   tagRequestBody(WS_METHODS.botsMarkRead, BotsMarkReadInput),
+  tagRequestBody(WS_METHODS.botsAddRule, BotsAddRuleInput),
+  tagRequestBody(WS_METHODS.botsRemoveRule, BotsRemoveRuleInput),
   tagRequestBody(WS_METHODS.subscribeBotsEvents, BotsSubscribeInput),
 ]);
 

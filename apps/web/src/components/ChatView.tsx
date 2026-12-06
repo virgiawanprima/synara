@@ -249,6 +249,7 @@ import {
 } from "../splitViewStore";
 import { useStore } from "../store";
 import { useIsBotProject } from "../synbot/botHubs";
+import { useBotRuleAction } from "./synbot/thread/useBotRuleOffer";
 import { useCreateProjectDialogStore } from "../createProjectDialogStore";
 import { useLatestProjectStore } from "../latestProjectStore";
 import { useSpacesUiStore } from "../spacesUiStore";
@@ -1813,6 +1814,8 @@ export default function ChatView({
     setComposerTrigger,
     setComposerHighlightedItemId,
   });
+  // SynBot (Beta): a bot's task thread offers "Always allow for <bot>" on a command approval.
+  const approvalRuleAction = useBotRuleAction(threadId, activePendingApproval, onRespondToApproval);
   const pendingQuestionOpen =
     activePendingUserInputKey !== null &&
     activePendingUserInputKey !== collapsedPendingUserInputKey;
@@ -6714,6 +6717,7 @@ export default function ChatView({
                     ),
                   )}
                   onRespond={onRespondToApproval}
+                  ruleAction={approvalRuleAction}
                 />
               </div>
             ) : pendingUserInputs.length > 0 && pendingQuestionOpen ? (

@@ -3744,6 +3744,22 @@ const makeWsRpcHandlersLayer = () =>
             withBots((bots) => bots.markRead(input)),
             "Failed to update the read mark",
           ),
+        // A rule approves commands without asking: only the owner session may make one. Removing
+        // one only takes a permission back, so any session the bots answer may.
+        [WS_METHODS.botsAddRule]: (input) =>
+          requireWsOwnerSession.pipe(
+            Effect.andThen(
+              rpcEffect(
+                withBots((bots) => bots.addRule(input)),
+                "Failed to add the rule",
+              ),
+            ),
+          ),
+        [WS_METHODS.botsRemoveRule]: (input) =>
+          rpcEffect(
+            withBots((bots) => bots.removeRule(input)),
+            "Failed to remove the rule",
+          ),
         [WS_METHODS.subscribeBotsEvents]: (_, { clientId }) =>
           botService
             ? streamAdmission.guard(

@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../types";
 import type { TimelineEntry, WorkLogEntry } from "../workLog";
 import {
-  batonState,
   buildBotThreadRows,
   checkinTurnRunning,
   delegationBriefFromPrompt,
+  exchangeReplies,
+  handoffState,
   latestWorkEntry,
   workingAfterReply,
   replyStreaming,
@@ -292,7 +293,7 @@ describe("checkinTurnRunning", () => {
   });
 });
 
-describe("batonState", () => {
+describe("handoffState", () => {
   const now = Date.parse(at(30));
   const base = {
     live: null,
@@ -304,20 +305,72 @@ describe("batonState", () => {
   } as const;
 
   it("follows the live delegation while the client has it", () => {
-    expect(batonState({ ...base, live: "working" })).toBe("working");
+    expect(handoffState({ ...base, live: "working" })).toBe("working");
   });
 
   it("settles a hand-off whose delegation left the snapshot, so nothing offers Stop", () => {
-    expect(batonState(base)).toBe("settled");
-    expect(batonState({ ...base, startAnswered: true })).toBe("settled");
+    expect(handoffState(base)).toBe("settled");
+    expect(handoffState({ ...base, startAnswered: true })).toBe("settled");
   });
 
   it("waits for Start while its card is open", () => {
-    expect(batonState({ ...base, startOpen: true })).toBe("awaiting-start");
+    expect(handoffState({ ...base, startOpen: true })).toBe("awaiting-start");
   });
 
   it("counts a just-sent hand-off, or one before the snapshot loads, as sent", () => {
-    expect(batonState({ ...base, createdAt: new Date(now - 5_000).toISOString() })).toBe("sent");
-    expect(batonState({ ...base, snapshotReady: false })).toBe("sent");
+    expect(handoffState({ ...base, createdAt: new Date(now - 5_000).toISOString() })).toBe("sent");
+    expect(handoffState({ ...base, snapshotReady: false })).toBe("sent");
+  });
+});
+
+describe("exchangeReplies", () => {
+  const rowsOf = (entries: TimelineEntry[]) => buildBotThreadRows({ entries, tasks: [] });
+
+  it("reads the receiving bot's replies after the delegation, up to the next message it was sent", () => {
+    const rows = rowsOf([
+      message("u0", "user", 0),
+      message("a0", "assistant", 1),
+      message("synbot:delegation:d1", "user", 2, PROMPT),
+      message("a1", "assistant", 3),
+      message("a2", "assistant", 4),
+      message("u1", "user", 5),
+      message("a3", "assistant", 6),
+    ]);
+    expect(exchangeReplies(rows, "d1")?.map((reply) => reply.id)).toEqual(["a1", "a2"]);
+  });
+
+  it("stops at the next hand-off and is empty before the bot answers", () => {
+    const rows = rowsOf([
+      message("synbot:delegation:d1", "user", 0, PROMPT),
+      message("a1", "assistant", 1),
+      message("synbot:delegation:d2", "user", 2, PROMPT),
+    ]);
+    expect(exchangeReplies(rows, "d1")?.map((reply) => reply.id)).toEqual(["a1"]);
+    expect(exchangeReplies(rows, "d2")).toEqual([]);
+  });
+
+  it("is null when the thread does not hold the delegation's message", () => {
+    expect(exchangeReplies(rowsOf([message("u1", "user", 0)]), "d1")).toBeNull();
+  });
+});
+
+describe("approval rule lines", () => {
+  it("shows a command a rule approved as its own line, and other tool rows not at all", () => {
+    const rows = buildBotThreadRows({
+      entries: [
+        message("u1", "user", 0),
+        work("rule-1", 1, {
+          tone: "info",
+          activityKind: "bot-rule.allowed",
+          ruleAllowedCommand: "bun run test",
+        }),
+        work("tool-1", 2, {}),
+      ],
+      tasks: [],
+    });
+    expect(rows.flatMap((row) => (row.kind === "rule" ? [[row.key, row.command]] : []))).toEqual([
+      ["rule:rule-1", "bun run test"],
+    ]);
+    expect(rows.some((row) => row.kind === "system")).toBe(false);
   });
 });

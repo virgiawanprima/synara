@@ -8,6 +8,7 @@
 import { Schema } from "effect";
 
 import {
+  ApprovalRequestId,
   IsoDateTime,
   NonNegativeInt,
   PositiveInt,
@@ -99,6 +100,38 @@ export const BotPinnedSkill = Schema.Struct({
 });
 export type BotPinnedSkill = typeof BotPinnedSkill.Type;
 
+// ── Approval rules ───────────────────────────────────────────────────
+
+/**
+ * A rule answers one kind of provider approval: command execution, and nothing else (never file
+ * writes, network, MCP or tool calls).
+ */
+export const BotApprovalRuleKind = Schema.Literals(["command"]);
+export type BotApprovalRuleKind = typeof BotApprovalRuleKind.Type;
+
+/** Longer commands are never offered as a rule. */
+export const BOT_RULE_COMMAND_MAX_LENGTH = 4_000;
+/** How many rules one bot may hold. */
+export const BOT_RULES_MAX = 200;
+
+/**
+ * The providers whose command approvals carry the exact command, so a rule can match them.
+ * Every other provider's approvals always ask.
+ */
+export const BOT_RULE_PROVIDERS: ReadonlySet<string> = new Set(["codex", "claudeAgent"]);
+
+/**
+ * "Always allow for <bot>": a later request of exactly `command` (trimmed, nothing else) in the
+ * bot's chat or its task threads is approved once without asking. Made only by the user on an
+ * approval card; removed from the bot's sheet.
+ */
+export const BotApprovalRule = Schema.Struct({
+  kind: BotApprovalRuleKind,
+  command: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_RULE_COMMAND_MAX_LENGTH)),
+  createdAt: IsoDateTime,
+});
+export type BotApprovalRule = typeof BotApprovalRule.Type;
+
 /** Derived: waiting (needs the user) wins over working, which wins over idle. */
 export const BotStatus = Schema.Literals(["idle", "working", "waiting", "paused"]);
 export type BotStatus = typeof BotStatus.Type;
@@ -128,6 +161,8 @@ export const Bot = Schema.Struct({
   readAt: Schema.optional(IsoDateTime),
   /** The user marked the chat unread after reading it. */
   markedUnread: Schema.optional(Schema.Boolean),
+  /** Its approval rules, oldest first; absent from hosts that predate them. */
+  rules: Schema.optional(Schema.Array(BotApprovalRule)),
 });
 export type Bot = typeof Bot.Type;
 
@@ -225,6 +260,8 @@ export const BOT_CARD_RESOLVED_ACTIVITY_KIND = "synbot.card.resolved";
 export const BOT_DELEGATION_ACTIVITY_KIND = "synbot.delegation";
 export const BOT_REPORT_ACTIVITY_KIND = "synbot.report";
 export const BOT_CONTROL_ACTIVITY_KIND = "synbot.control";
+/** A command a bot's rule approved without asking (a plain line in the thread). */
+export const BOT_RULE_ALLOWED_ACTIVITY_KIND = "bot-rule.allowed";
 
 /** Message id prefixes of server-written messages in bot threads. */
 export const BOT_DELEGATION_MESSAGE_PREFIX = "synbot:delegation:";
@@ -314,6 +351,16 @@ export const BotControlNotice = Schema.Struct({
   createdAt: IsoDateTime,
 });
 export type BotControlNotice = typeof BotControlNotice.Type;
+
+/** Payload of a `bot-rule.allowed` activity: the command `botId`'s rule approved. */
+export const BotRuleAllowedNotice = Schema.Struct({
+  botId: ProjectId,
+  botName: TrimmedNonEmptyString,
+  command: BotApprovalRule.fields.command,
+  requestId: ApprovalRequestId,
+  createdAt: IsoDateTime,
+});
+export type BotRuleAllowedNotice = typeof BotRuleAllowedNotice.Type;
 
 // ── Merge proof ──────────────────────────────────────────────────────
 
@@ -537,6 +584,24 @@ export const BotsMarkReadInput = Schema.Struct({
   unread: Schema.Boolean,
 });
 export type BotsMarkReadInput = typeof BotsMarkReadInput.Type;
+
+/**
+ * "Always allow for <bot>" on the pending command approval `requestId` of `threadId` (the bot's
+ * chat or one of its task threads). The server reads the exact command from the request itself;
+ * the client never sends it.
+ */
+export const BotsAddRuleInput = Schema.Struct({
+  threadId: ThreadId,
+  requestId: ApprovalRequestId,
+});
+export type BotsAddRuleInput = typeof BotsAddRuleInput.Type;
+
+/** Removes `botId`'s rule for `command`: those requests ask again. */
+export const BotsRemoveRuleInput = Schema.Struct({
+  botId: ProjectId,
+  command: BotApprovalRule.fields.command,
+});
+export type BotsRemoveRuleInput = typeof BotsRemoveRuleInput.Type;
 
 export const BotsSubscribeInput = Schema.Struct({});
 export type BotsSubscribeInput = typeof BotsSubscribeInput.Type;

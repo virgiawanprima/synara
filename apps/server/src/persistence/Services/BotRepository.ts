@@ -1,10 +1,11 @@
 // FILE: BotRepository.ts (service)
 // Purpose: Storage contract for SynBot: bot profiles (one per bot Hub), delegations between bots,
-//          the SynBot settings row (migration 147), and the user's reactions and read marks in
-//          bot chats (migration 148).
+//          the SynBot settings row (migration 147), the user's reactions and read marks in
+//          bot chats (migration 148), and each bot's approval rules (migration 149).
 // Layer: Persistence service
 
 import type {
+  BotApprovalRuleKind,
   BotAutonomy,
   BotDelegationState,
   BotKind,
@@ -88,6 +89,15 @@ export interface BotReadMarkRecord {
   readonly markedUnread: boolean;
 }
 
+/** One approval rule: `projectId`'s requests of exactly `command` are approved once. */
+export interface BotApprovalRuleRecord {
+  readonly projectId: ProjectId;
+  readonly kind: BotApprovalRuleKind;
+  /** Trimmed; matched by exact string equality, never as a prefix or pattern. */
+  readonly command: string;
+  readonly createdAt: string;
+}
+
 export interface BotRepositoryShape {
   readonly getProfile: (
     projectId: ProjectId,
@@ -162,6 +172,25 @@ export interface BotRepositoryShape {
   ) => Effect.Effect<BotReadMarkRecord | null, BotRepositoryError>;
   readonly putReadMark: (record: BotReadMarkRecord) => Effect.Effect<void, BotRepositoryError>;
   readonly deleteReadMark: (projectId: ProjectId) => Effect.Effect<void, BotRepositoryError>;
+
+  /** A bot's rules, oldest first. */
+  readonly listRules: (
+    projectId: ProjectId,
+  ) => Effect.Effect<readonly BotApprovalRuleRecord[], BotRepositoryError>;
+  /** Whether `projectId` has a rule of `kind` for exactly `command`. */
+  readonly hasRule: (input: {
+    readonly projectId: ProjectId;
+    readonly kind: BotApprovalRuleKind;
+    readonly command: string;
+  }) => Effect.Effect<boolean, BotRepositoryError>;
+  /** Adds once; adding a rule the bot already has keeps its first time. */
+  readonly addRule: (record: BotApprovalRuleRecord) => Effect.Effect<void, BotRepositoryError>;
+  readonly removeRule: (input: {
+    readonly projectId: ProjectId;
+    readonly kind: BotApprovalRuleKind;
+    readonly command: string;
+  }) => Effect.Effect<void, BotRepositoryError>;
+  readonly deleteRulesForBot: (projectId: ProjectId) => Effect.Effect<void, BotRepositoryError>;
 
   readonly getSettings: () => Effect.Effect<BotSettings, BotRepositoryError>;
   readonly putSettings: (settings: BotSettings) => Effect.Effect<void, BotRepositoryError>;
