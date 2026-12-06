@@ -3,7 +3,7 @@
 //          sent, working, waiting on the user, or settled (completed / failed). Pure, so the
 //          reactor can re-run it on every event and after restarts without bookkeeping.
 // Layer: Pure domain logic (no I/O)
-// Exports: evaluateDelegationSettlement, DELEGATION_SETTLE_GRACE_MS
+// Exports: evaluateDelegationSettlement, DELEGATION_SETTLE_GRACE_MS, ACTIVE_ITEM_STATES
 
 import type { HubWorkState } from "@synara/contracts";
 
@@ -47,7 +47,12 @@ export interface SettleResult {
   readonly lastAssistantMessageId: string | null;
 }
 
-const ACTIVE_ITEM_STATES: ReadonlySet<HubWorkState> = new Set(["queued", "starting", "working"]);
+/** Hub work states of a task that is still running (or about to). */
+export const ACTIVE_ITEM_STATES: ReadonlySet<HubWorkState> = new Set([
+  "queued",
+  "starting",
+  "working",
+]);
 const FAILED_ITEM_STATES: ReadonlySet<HubWorkState> = new Set(["failed", "cancelled"]);
 
 const time = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);

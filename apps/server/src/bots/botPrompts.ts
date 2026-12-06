@@ -14,6 +14,7 @@ import {
   type BotScope,
   type HubWorkSourceMessage,
 } from "@synara/contracts";
+import { COORDINATOR_CHECKIN_SILENT_SENTINEL } from "@synara/shared/coordinatorCheckin";
 
 /** Budget for the whole bot section; the Hub packet keeps its own 32k budget. */
 export const BOT_CONTEXT_MAX_CHARS = 12_000;
@@ -222,6 +223,9 @@ export function summarizeDelegationResult(input: {
 }): string | null {
   const reply = input.lastReply?.trim();
   const tasks = input.taskSummaries.map((summary) => summary.trim()).filter(Boolean);
-  const parts = [...tasks, ...(reply && reply.toUpperCase() !== "SILENT" ? [reply] : [])];
+  const parts = [
+    ...tasks,
+    ...(reply && reply.toUpperCase() !== COORDINATOR_CHECKIN_SILENT_SENTINEL ? [reply] : []),
+  ];
   return parts.length > 0 ? clip(parts.join("\n\n"), 4_000) : null;
 }

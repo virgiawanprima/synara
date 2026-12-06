@@ -10,12 +10,21 @@ import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/Pro
 import type { ProjectionTurnRepositoryShape } from "../persistence/Services/ProjectionTurns.ts";
 import { ToolInputError } from "./toolInput.ts";
 
-function isHuman(message: OrchestrationMessage): boolean {
+/** A message the user wrote (not one an agent, automation or another bot dispatched). */
+export function isHumanMessage(message: OrchestrationMessage): boolean {
   return (
     message.role === "user" &&
     (message.dispatchOrigin === undefined || message.dispatchOrigin === "user")
   );
 }
+
+/**
+ * SynBot provenance: the human messages a delegation or report message stands for; null for
+ * ordinary messages.
+ */
+export type HubWorkDelegatedSources = (
+  messageId: string,
+) => Effect.Effect<readonly HubWorkSourceMessage[] | null, unknown>;
 
 /** Resolve provenance from durable human messages, never from model-supplied text. */
 export function resolveHubWorkSource(input: {
@@ -28,9 +37,7 @@ export function resolveHubWorkSource(input: {
    * SynBot provenance: a delegation or report message from another bot stands for the human
    * messages that authorized it. Returns null for ordinary messages.
    */
-  readonly delegatedSources?: (
-    messageId: string,
-  ) => Effect.Effect<readonly HubWorkSourceMessage[] | null, unknown>;
+  readonly delegatedSources?: HubWorkDelegatedSources;
 }) {
   return Effect.gen(function* () {
     const detail = yield* input.snapshotQuery.getThreadDetailById(
@@ -71,7 +78,7 @@ export function resolveHubWorkSource(input: {
         : [
             messages.findLast(
               (message) =>
-                isHuman(message) &&
+                isHumanMessage(message) &&
                 message.turnId === input.callerTurnId &&
                 input.callerTurnId !== null,
             ),
@@ -81,7 +88,7 @@ export function resolveHubWorkSource(input: {
     const carriedSources = new Map<string, HubWorkSourceMessage>();
     if (ids && input.delegatedSources && selected.some((message) => !message)) {
       for (const message of messages) {
-        if (message.role !== "user" || isHuman(message)) continue;
+        if (message.role !== "user" || isHumanMessage(message)) continue;
         const carried = yield* input
           .delegatedSources(message.id)
           .pipe(Effect.orElseSucceed(() => null));
@@ -96,7 +103,7 @@ export function resolveHubWorkSource(input: {
           resolved.push(carried);
         continue;
       }
-      if (message && isHuman(message)) {
+      if (message && isHumanMessage(message)) {
         resolved.push({
           threadId: detail.value.id,
           messageId: message.id,

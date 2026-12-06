@@ -97,6 +97,14 @@ export const BotPinnedSkill = Schema.Struct({
 });
 export type BotPinnedSkill = typeof BotPinnedSkill.Type;
 
+// Field schemas shared by the bot record, its draft, and the create/update inputs.
+const BotName = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_NAME_MAX_LENGTH));
+const BotRole = Schema.String.check(Schema.isMaxLength(BOT_ROLE_MAX_LENGTH));
+const BotInstructions = Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH));
+const BotPinnedSkills = Schema.Array(BotPinnedSkill).check(
+  Schema.isMaxLength(BOT_PINNED_SKILLS_MAX),
+);
+
 // ── Approval rules ───────────────────────────────────────────────────
 
 /**
@@ -136,17 +144,17 @@ export type BotStatus = typeof BotStatus.Type;
 export const Bot = Schema.Struct({
   id: ProjectId,
   kind: BotKind,
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_NAME_MAX_LENGTH)),
-  role: Schema.String.check(Schema.isMaxLength(BOT_ROLE_MAX_LENGTH)),
+  name: BotName,
+  role: BotRole,
   mascot: BotMascot,
-  instructions: Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
+  instructions: BotInstructions,
   scope: BotScope,
   /** The bot chat's engine. */
   modelSelection: ModelSelection,
   /** The engine its tasks start on; absent means the chat's. */
   taskModelSelection: Schema.optional(ModelSelection),
   autonomy: BotAutonomy,
-  pinnedSkills: Schema.Array(BotPinnedSkill).check(Schema.isMaxLength(BOT_PINNED_SKILLS_MAX)),
+  pinnedSkills: BotPinnedSkills,
   pinned: Schema.Boolean,
   threadId: ThreadId,
   status: BotStatus,
@@ -165,12 +173,10 @@ export type Bot = typeof Bot.Type;
 
 /** A bot proposal or template: everything but identity and runtime state. */
 export const BotDraft = Schema.Struct({
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_NAME_MAX_LENGTH)),
-  role: Schema.String.check(Schema.isMaxLength(BOT_ROLE_MAX_LENGTH)),
+  name: BotName,
+  role: BotRole,
   mascot: Schema.optional(BotMascot),
-  instructions: Schema.optional(
-    Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
-  ),
+  instructions: Schema.optional(BotInstructions),
   scope: BotScope,
 });
 export type BotDraft = typeof BotDraft.Type;
@@ -225,6 +231,8 @@ export const BOT_DELEGATION_TERMINAL_STATES: ReadonlySet<BotDelegationState> = n
   "cancelled",
 ]);
 
+const BotResultSummary = Schema.NullOr(Schema.String.check(Schema.isMaxLength(4_000)));
+
 export const BotDelegation = Schema.Struct({
   id: TrimmedNonEmptyString,
   /** Groups the delegations a single requester turn handed out (one recap per request). */
@@ -240,7 +248,7 @@ export const BotDelegation = Schema.Struct({
   state: BotDelegationState,
   /** True when the chain started from a human message (it may drive other chats). */
   humanRooted: Schema.Boolean,
-  resultSummary: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4_000))),
+  resultSummary: BotResultSummary,
   /** Worker tasks the target bot started for this delegation. */
   taskIds: Schema.Array(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -279,13 +287,16 @@ export const BotCardOption = Schema.Struct({
 });
 export type BotCardOption = typeof BotCardOption.Type;
 
+export const BOT_CARD_TITLE_MAX_LENGTH = 400;
+export const BOT_CARD_BODY_MAX_LENGTH = 4_000;
+
 /** Payload of a `synbot.card` activity. */
 export const BotCard = Schema.Struct({
   id: TrimmedNonEmptyString,
   kind: BotCardKind,
   botId: ProjectId,
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
-  body: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_CARD_TITLE_MAX_LENGTH)),
+  body: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_CARD_BODY_MAX_LENGTH))),
   options: Schema.Array(BotCardOption).check(Schema.isMaxLength(8)),
   /** Bot drafts for suggestion and proposal cards, indexed by option id `create:<n>`. */
   drafts: Schema.optional(Schema.Array(BotDraft)),
@@ -328,7 +339,7 @@ export const BotReportEntry = Schema.Struct({
   delegationId: TrimmedNonEmptyString,
   toBotId: ProjectId,
   state: BotDelegationState,
-  resultSummary: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4_000))),
+  resultSummary: BotResultSummary,
 });
 export type BotReportEntry = typeof BotReportEntry.Type;
 
@@ -443,19 +454,15 @@ export type BotsEnsureMainInput = typeof BotsEnsureMainInput.Type;
 
 export const BotsCreateInput = Schema.Struct({
   requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_NAME_MAX_LENGTH)),
-  role: Schema.String.check(Schema.isMaxLength(BOT_ROLE_MAX_LENGTH)),
+  name: BotName,
+  role: BotRole,
   mascot: BotMascot,
-  instructions: Schema.optional(
-    Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
-  ),
+  instructions: Schema.optional(BotInstructions),
   scope: BotScope,
   modelSelection: ModelSelection,
   taskModelSelection: Schema.optional(ModelSelection),
   autonomy: Schema.optional(BotAutonomy),
-  pinnedSkills: Schema.optional(
-    Schema.Array(BotPinnedSkill).check(Schema.isMaxLength(BOT_PINNED_SKILLS_MAX)),
-  ),
+  pinnedSkills: Schema.optional(BotPinnedSkills),
   pinned: Schema.optional(Schema.Boolean),
 });
 export type BotsCreateInput = typeof BotsCreateInput.Type;
@@ -463,20 +470,16 @@ export type BotsCreateInput = typeof BotsCreateInput.Type;
 export const BotsUpdateInput = Schema.Struct({
   id: ProjectId,
   expectedRevision: Schema.optional(NonNegativeInt),
-  name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_NAME_MAX_LENGTH))),
-  role: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_ROLE_MAX_LENGTH))),
+  name: Schema.optional(BotName),
+  role: Schema.optional(BotRole),
   mascot: Schema.optional(BotMascot),
-  instructions: Schema.optional(
-    Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
-  ),
+  instructions: Schema.optional(BotInstructions),
   scope: Schema.optional(BotScope),
   modelSelection: Schema.optional(ModelSelection),
   /** `null` clears it (tasks follow the chat's engine). */
   taskModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   autonomy: Schema.optional(BotAutonomy),
-  pinnedSkills: Schema.optional(
-    Schema.Array(BotPinnedSkill).check(Schema.isMaxLength(BOT_PINNED_SKILLS_MAX)),
-  ),
+  pinnedSkills: Schema.optional(BotPinnedSkills),
   pinned: Schema.optional(Schema.Boolean),
 });
 export type BotsUpdateInput = typeof BotsUpdateInput.Type;

@@ -11,7 +11,6 @@ import {
   TurnId,
   hubWorkItem,
   type HubWorkRecord,
-  type HubWorkSourceMessage,
   type SynaraCreateThreadsInput,
 } from "@synara/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -31,7 +30,11 @@ import type { ProjectAgentServiceShape } from "../projectAgent/Services/ProjectA
 import type { makeCreateThreadsHandler } from "./creationCoordinator";
 import { stableGatewayDigest } from "./creationUtils";
 import { cloneDelegatedAttachments } from "./delegatedAttachments";
-import { renderHubWorkPrompt, resolveHubWorkSource } from "./hubWorkSource";
+import {
+  renderHubWorkPrompt,
+  resolveHubWorkSource,
+  type HubWorkDelegatedSources,
+} from "./hubWorkSource";
 import { mcpToolResultError, mcpToolResultJson } from "./protocol";
 import { errorText, readStringArg, ToolInputError } from "./toolInput";
 import {
@@ -59,9 +62,7 @@ export function makeHubWorkGateway(dependencies: {
   readonly serverConfig: ServerConfigShape;
   readonly createThreads: CreateThreads;
   /** SynBot provenance for delegation and report messages (see hubWorkSource.ts). */
-  readonly delegatedSources?: (
-    messageId: string,
-  ) => Effect.Effect<readonly HubWorkSourceMessage[] | null, unknown>;
+  readonly delegatedSources?: HubWorkDelegatedSources;
   /** Whether a Hub is a SynBot bot, whose worktree tasks start with full access. */
   readonly isBotProject?: (projectId: ProjectId) => Effect.Effect<boolean>;
 }) {

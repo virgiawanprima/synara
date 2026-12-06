@@ -9,8 +9,11 @@
 import * as nodePath from "node:path";
 
 import {
+  BOT_BRIEF_MAX_LENGTH,
   BOT_CARD_ACTIVITY_KIND,
+  BOT_CARD_BODY_MAX_LENGTH,
   BOT_CARD_RESOLVED_ACTIVITY_KIND,
+  BOT_CARD_TITLE_MAX_LENGTH,
   BOT_CONTROL_ACTIVITY_KIND,
   BOT_DELEGATION_ACTIVITY_KIND,
   BOT_DELEGATION_MAX_DEPTH,
@@ -79,6 +82,7 @@ import {
 
 import { accountStateDirectory } from "../../accountAuth.ts";
 import { stableGatewayDigest } from "../../agentGateway/creationUtils.ts";
+import { isHumanMessage } from "../../agentGateway/hubWorkSource.ts";
 import { ServerConfig } from "../../config.ts";
 import { GitCore } from "../../git/Services/GitCore.ts";
 import { prepareGroupWorkspaceRoot } from "../../groupWorkspaceScaffold.ts";
@@ -110,7 +114,7 @@ import {
 import { ruleCommandOf } from "../botApprovalRules.ts";
 import { rankBotProviders } from "../botEngines.ts";
 import { isReactionEmoji, toggleReaction } from "../botReactions.ts";
-import { evaluateDelegationSettlement } from "../delegationSettle.ts";
+import { ACTIVE_ITEM_STATES, evaluateDelegationSettlement } from "../delegationSettle.ts";
 import { evaluateMergeProof } from "../mergeProof.ts";
 import {
   BotService,
@@ -128,9 +132,6 @@ import {
 } from "../synbotGate.ts";
 
 const USER = { kind: "user" } as const;
-// BotCard's limits (packages/contracts/src/bots.ts).
-const BOT_CARD_TITLE_MAX_LENGTH = 400;
-const BOT_CARD_BODY_MAX_LENGTH = 4_000;
 const MAIN_ROLE = "Routes work to the right bot";
 const MAIN_MASCOT: BotMascot = { shape: "synara", color: "#1a80fa" };
 const RECENT_DELEGATIONS = 60;
@@ -140,7 +141,6 @@ const PENDING_TURN_START_POLL_MS = 100;
 const PENDING_TURN_START_MAX_POLLS = 100;
 /** How often a host that requires Alto, with SynBot streams open, confirms the access they opened with. */
 const STREAM_ALTO_RECHECK_MS = 5 * 60_000;
-const ACTIVE_ITEM_STATES = new Set(["queued", "starting", "working"]);
 /**
  * How many approval requests the rule matcher remembers at once (bot command requests waiting
  * for the user, and command requests whose provider event has not arrived yet); the oldest go.
@@ -189,11 +189,6 @@ const repositoryFromPrUrl = (url: string): string | null => {
   return match ? `${match[1]}/${match[2]}` : null;
 };
 
-const isHumanMessage = (message: OrchestrationMessage | undefined) =>
-  message !== undefined &&
-  message.role === "user" &&
-  (message.dispatchOrigin === undefined || message.dispatchOrigin === "user");
-
 const toDelegation = (record: BotDelegationRecord): BotDelegation => ({
   id: record.id,
   requestId: record.requestId,
@@ -212,6 +207,21 @@ const toDelegation = (record: BotDelegationRecord): BotDelegation => ({
   startedAt: record.startedAt,
   settledAt: record.settledAt,
 });
+
+/** The source messages behind `records`, one per message id (a later record's copy wins). */
+const mergeSourceMessages = (records: readonly BotDelegationRecord[]) => {
+  const sources = new Map<string, HubWorkSourceMessage>();
+  for (const record of records)
+    for (const source of record.sourceMessages) sources.set(source.messageId, source);
+  return [...sources.values()];
+};
+
+/** "synara" is SynBot's own shape; any other bot asking for it gets a circle. */
+const nonMainMascot = (mascot: BotMascot): BotMascot =>
+  mascot.shape === "synara" ? { ...mascot, shape: "circle" } : mascot;
+
+/** What `refreshBotStatus` compares to decide whether a bot changed since it was published. */
+const statusSignature = (bot: Bot) => `${bot.status}:${bot.revision}:${bot.updatedAt}`;
 
 /** Reaction rows (sorted by thread, message, then time) as one entry per message. */
 const groupReactions = (records: readonly BotReactionRecord[]): BotMessageReactions[] => {
@@ -289,6 +299,70 @@ const make = Effect.gen(function* () {
 
   // ── Reads ──────────────────────────────────────────────────────────
 
+  const threadShellOption = (threadId: ThreadId) =>
+    snapshotQuery
+      .getThreadShellById(threadId)
+      .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationThreadShell>()));
+
+  const threadShellOrNull = (threadId: ThreadId) =>
+    snapshotQuery.getThreadShellById(threadId).pipe(
+      Effect.map(Option.getOrNull),
+      Effect.orElseSucceed(() => null),
+    );
+
+  const configOption = (projectId: ProjectId) =>
+    projectAgentRepository
+      .getConfig(projectId)
+      .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+
+  const coordinatorConfigOption = (threadId: ThreadId) =>
+    projectAgentRepository
+      .getConfigByCoordinatorThread(threadId)
+      .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+
+  const loadProfile = (projectId: ProjectId) =>
+    repository
+      .getProfile(projectId)
+      .pipe(Effect.mapError(toServiceError("Could not load the bot.")));
+
+  const activeDelegationsOrEmpty = () =>
+    repository
+      .listActiveDelegations()
+      .pipe(Effect.orElseSucceed(() => [] as BotDelegationRecord[]));
+
+  const requireActiveDelegations = () =>
+    repository
+      .listActiveDelegations()
+      .pipe(Effect.mapError(toServiceError("Could not load delegations.")));
+
+  /** What the target of `record` handed on since it was created. */
+  const onwardDelegationsOf = (record: BotDelegationRecord) =>
+    repository
+      .listDelegationsFromThread({ fromThreadId: record.toThreadId, since: record.createdAt })
+      .pipe(Effect.orElseSucceed(() => [] as readonly BotDelegationRecord[]));
+
+  const workItemOrNull = (taskId: string) =>
+    hubWorkRepository.get(taskId).pipe(Effect.orElseSucceed(() => null));
+
+  const requireTaskShell = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const shell = yield* snapshotQuery
+        .getThreadShellById(threadId)
+        .pipe(Effect.mapError(toServiceError("Could not load the task.")));
+      if (Option.isNone(shell)) return yield* Effect.fail(fail("Task was not found.", "not-found"));
+      return shell.value;
+    });
+
+  const requireProjectShell = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const project = yield* snapshotQuery
+        .getProjectShellById(projectId)
+        .pipe(Effect.mapError(toServiceError("Could not load the project.")));
+      if (Option.isNone(project))
+        return yield* Effect.fail(fail("Project was not found.", "not-found"));
+      return project.value;
+    });
+
   const readInstructions = (projectId: ProjectId) =>
     projectAgentRepository.readDocumentRevision({ projectId, logicalPath: "instructions.md" }).pipe(
       Effect.map((revision) =>
@@ -334,17 +408,11 @@ const make = Effect.gen(function* () {
 
   const assembleBot = (profile: BotProfileRecord) =>
     Effect.gen(function* () {
-      const config = yield* projectAgentRepository
-        .getConfig(profile.projectId)
-        .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+      const config = yield* configOption(profile.projectId);
       if (Option.isNone(config)) return null;
-      const shell = yield* snapshotQuery
-        .getThreadShellById(config.value.coordinatorThreadId)
-        .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationThreadShell>()));
+      const shell = yield* threadShellOption(config.value.coordinatorThreadId);
       const items = yield* listItems(profile.projectId);
-      const delegations = yield* repository
-        .listActiveDelegations()
-        .pipe(Effect.orElseSucceed(() => [] as BotDelegationRecord[]));
+      const delegations = yield* activeDelegationsOrEmpty();
       const instructions = yield* readInstructions(profile.projectId);
       const readMark = yield* repository
         .getReadMark(profile.projectId)
@@ -392,9 +460,7 @@ const make = Effect.gen(function* () {
 
   const loadBot = (projectId: ProjectId) =>
     Effect.gen(function* () {
-      const profile = yield* repository
-        .getProfile(projectId)
-        .pipe(Effect.mapError(toServiceError("Could not load the bot.")));
+      const profile = yield* loadProfile(projectId);
       if (!profile) return null;
       return yield* assembleBot(profile);
     });
@@ -419,7 +485,7 @@ const make = Effect.gen(function* () {
     loadBot(projectId).pipe(
       Effect.flatMap((bot) => {
         if (!bot) return Effect.void;
-        lastPublishedStatus.set(bot.id, `${bot.status}:${bot.revision}:${bot.updatedAt}`);
+        lastPublishedStatus.set(bot.id, statusSignature(bot));
         return publish({ type: "bot-upserted", bot });
       }),
       Effect.catch(() => Effect.void),
@@ -430,7 +496,7 @@ const make = Effect.gen(function* () {
     loadBot(projectId).pipe(
       Effect.flatMap((bot) => {
         if (!bot) return Effect.void;
-        const signature = `${bot.status}:${bot.revision}:${bot.updatedAt}`;
+        const signature = statusSignature(bot);
         if (lastPublishedStatus.get(bot.id) === signature) return Effect.void;
         lastPublishedStatus.set(bot.id, signature);
         return publish({ type: "bot-upserted", bot });
@@ -721,9 +787,7 @@ const make = Effect.gen(function* () {
         const projectId = ProjectId.makeUnsafe(
           `bot-${stableGatewayDigest({ requestId: spec.requestId }, 24)}`,
         );
-        const existingProfile = yield* repository
-          .getProfile(projectId)
-          .pipe(Effect.mapError(toServiceError("Could not load the bot.")));
+        const existingProfile = yield* loadProfile(projectId);
         if (existingProfile) return yield* requireBot(projectId);
         if (spec.kind === "main") {
           const main = yield* repository
@@ -841,8 +905,7 @@ const make = Effect.gen(function* () {
         kind: "bot",
         name: input.name,
         role: input.role,
-        mascot:
-          input.mascot.shape === "synara" ? { ...input.mascot, shape: "circle" } : input.mascot,
+        mascot: nonMainMascot(input.mascot),
         instructions: input.instructions ?? "",
         scope: input.scope,
         modelSelection: input.modelSelection,
@@ -856,9 +919,7 @@ const make = Effect.gen(function* () {
   const update: BotServiceShape["update"] = (input) =>
     Effect.gen(function* () {
       yield* requireEnabled;
-      const profile = yield* repository
-        .getProfile(input.id)
-        .pipe(Effect.mapError(toServiceError("Could not load the bot.")));
+      const profile = yield* loadProfile(input.id);
       if (!profile) return yield* Effect.fail(fail("Bot was not found.", "not-found"));
       const config = yield* projectAgentRepository
         .getConfig(input.id)
@@ -882,9 +943,7 @@ const make = Effect.gen(function* () {
           ? profile.mascot
           : profile.kind === "main"
             ? { shape: "synara" as const, color: input.mascot.color }
-            : input.mascot.shape === "synara"
-              ? { ...input.mascot, shape: "circle" as const }
-              : input.mascot;
+            : nonMainMascot(input.mascot);
       const engineChanged =
         input.name !== undefined ||
         input.modelSelection !== undefined ||
@@ -963,9 +1022,7 @@ const make = Effect.gen(function* () {
   const remove: BotServiceShape["remove"] = (input) =>
     Effect.gen(function* () {
       yield* requireEnabled;
-      const profile = yield* repository
-        .getProfile(input.id)
-        .pipe(Effect.mapError(toServiceError("Could not load the bot.")));
+      const profile = yield* loadProfile(input.id);
       if (!profile) return;
       if (profile.kind === "main")
         return yield* Effect.fail(fail("SynBot cannot be removed.", "forbidden"));
@@ -975,9 +1032,7 @@ const make = Effect.gen(function* () {
       const name = removing?.name ?? "The bot";
       yield* settleLock.withPermits(1)(
         Effect.gen(function* () {
-          const open = (yield* repository
-            .listActiveDelegations()
-            .pipe(Effect.mapError(toServiceError("Could not load delegations.")))).filter(
+          const open = (yield* requireActiveDelegations()).filter(
             (record) =>
               record.settledAt === null &&
               (record.fromBotId === input.id || record.toBotId === input.id),
@@ -1118,15 +1173,12 @@ const make = Effect.gen(function* () {
         const reported = yield* repository
           .listDelegationsByReportMessage(pendingMessageId)
           .pipe(Effect.orElseSucceed(() => [] as BotDelegationRecord[]));
-        const sources = new Map<string, HubWorkSourceMessage>();
-        for (const record of reported)
-          for (const source of record.sourceMessages) sources.set(source.messageId, source);
         const parent = reported[0];
         return {
           ...base,
           chain: parent ? parent.chain.slice(0, -1) : base.chain,
           depth: parent ? Math.max(0, parent.depth - 1) : 0,
-          sourceMessages: [...sources.values()],
+          sourceMessages: mergeSourceMessages(reported),
         };
       }
       const messages = yield* threadMessages(bot.threadId);
@@ -1150,9 +1202,7 @@ const make = Effect.gen(function* () {
       }
       // A Hub wake while this bot works on a delegation keeps that delegation's provenance.
       if (message?.dispatchOrigin === "automation") {
-        const candidates = (yield* repository
-          .listActiveDelegations()
-          .pipe(Effect.orElseSucceed(() => [] as BotDelegationRecord[]))).filter(
+        const candidates = (yield* activeDelegationsOrEmpty()).filter(
           (record) => record.toBotId === bot.id && record.settledAt === null,
         );
         let open: BotDelegationRecord | undefined;
@@ -1195,9 +1245,7 @@ const make = Effect.gen(function* () {
   const botForThread = (threadId: ThreadId) =>
     Effect.gen(function* () {
       if (!isServerSynbotEnabled()) return null;
-      const config = yield* projectAgentRepository
-        .getConfigByCoordinatorThread(threadId)
-        .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+      const config = yield* coordinatorConfigOption(threadId);
       if (Option.isNone(config)) return null;
       const profile = yield* repository
         .getProfile(config.value.projectId)
@@ -1473,7 +1521,7 @@ const make = Effect.gen(function* () {
         toBotId: target.id,
         toThreadId: target.threadId,
         messageId: `${BOT_DELEGATION_MESSAGE_PREFIX}${id}`,
-        brief: input.brief.trim().slice(0, 8_000),
+        brief: input.brief.trim().slice(0, BOT_BRIEF_MAX_LENGTH),
         sourceMessages: caller.sourceMessages,
         humanRooted: caller.humanRooted,
         state: target.autonomy === "ask" ? "awaiting-start" : "sent",
@@ -1511,12 +1559,7 @@ const make = Effect.gen(function* () {
   // ── Settlement and reports ─────────────────────────────────────────
 
   const workerShell = (item: HubWorkRecord) =>
-    item.workerThreadId
-      ? snapshotQuery.getThreadShellById(item.workerThreadId).pipe(
-          Effect.map(Option.getOrNull),
-          Effect.orElseSucceed(() => null),
-        )
-      : Effect.succeed(null);
+    item.workerThreadId ? threadShellOrNull(item.workerThreadId) : Effect.succeed(null);
 
   /** What a task did: its filed result, else its worker's last reply. */
   const taskOutcome = (item: HubWorkRecord) =>
@@ -1536,7 +1579,7 @@ const make = Effect.gen(function* () {
         const bot = yield* loadBot(record.toBotId).pipe(Effect.orElseSucceed(() => null));
         const tasks = [];
         for (const taskId of record.taskIds) {
-          const item = yield* hubWorkRepository.get(taskId).pipe(Effect.orElseSucceed(() => null));
+          const item = yield* workItemOrNull(taskId);
           if (!item) continue;
           const shell = yield* workerShell(item);
           tasks.push({
@@ -1617,18 +1660,14 @@ const make = Effect.gen(function* () {
   /** Where a delegation stands in the target bot's thread; `null` when that thread is gone. */
   const assessDelegation = (record: BotDelegationRecord, nowMs: number) =>
     Effect.gen(function* () {
-      const shell = yield* snapshotQuery
-        .getThreadShellById(record.toThreadId)
-        .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationThreadShell>()));
+      const shell = yield* threadShellOption(record.toThreadId);
       if (Option.isNone(shell)) return null;
       const turns = yield* projectionTurns
         .listByThreadId({ threadId: record.toThreadId })
         .pipe(Effect.orElseSucceed(() => []));
       const messages = yield* threadMessages(record.toThreadId);
       const items = yield* listItems(record.toBotId);
-      const activeOnTarget = (yield* repository
-        .listActiveDelegations()
-        .pipe(Effect.orElseSucceed(() => [] as BotDelegationRecord[]))).filter(
+      const activeOnTarget = (yield* activeDelegationsOrEmpty()).filter(
         (other) =>
           other.id !== record.id &&
           other.toThreadId === record.toThreadId &&
@@ -1668,9 +1707,7 @@ const make = Effect.gen(function* () {
           .map((message) => message.id as string),
       );
       // Work the target handed on counts as part of this delegation until it is reported back.
-      const onward = yield* repository
-        .listDelegationsFromThread({ fromThreadId: record.toThreadId, since: record.createdAt })
-        .pipe(Effect.orElseSucceed(() => [] as readonly BotDelegationRecord[]));
+      const onward = yield* onwardDelegationsOf(record);
       const result = evaluateDelegationSettlement({
         messageId: record.messageId,
         turns: turns.map((turn) => ({
@@ -1703,11 +1740,13 @@ const make = Effect.gen(function* () {
       return { shell: shell.value, messages, items, result };
     });
 
-  const requesterShellOf = (record: BotDelegationRecord) =>
-    snapshotQuery.getThreadShellById(record.fromThreadId).pipe(
-      Effect.map(Option.getOrNull),
-      Effect.orElseSucceed(() => null),
-    );
+  const requesterShellOf = (record: BotDelegationRecord) => threadShellOrNull(record.fromThreadId);
+
+  const saveAndPublishDelegation = (record: BotDelegationRecord) =>
+    Effect.gen(function* () {
+      yield* repository.saveDelegation(record);
+      yield* publishDelegation(record);
+    });
 
   const settleOne = (record: BotDelegationRecord, nowMs: number) =>
     Effect.gen(function* () {
@@ -1725,8 +1764,7 @@ const make = Effect.gen(function* () {
           reportedAt: at,
           updatedAt: at,
         };
-        yield* repository.saveDelegation(failed);
-        yield* publishDelegation(failed);
+        yield* saveAndPublishDelegation(failed);
         return failed;
       }
       const assessed = yield* assessDelegation(record, nowMs);
@@ -1738,8 +1776,7 @@ const make = Effect.gen(function* () {
           settledAt: isoNow(),
           updatedAt: isoNow(),
         };
-        yield* repository.saveDelegation(failed);
-        yield* publishDelegation(failed);
+        yield* saveAndPublishDelegation(failed);
         return failed;
       }
       const { messages, items, result } = assessed;
@@ -1773,8 +1810,7 @@ const make = Effect.gen(function* () {
         settledAt: settled ? isoNow() : null,
         updatedAt: isoNow(),
       };
-      yield* repository.saveDelegation(next);
-      yield* publishDelegation(next);
+      yield* saveAndPublishDelegation(next);
       return next;
     });
 
@@ -1878,7 +1914,7 @@ const make = Effect.gen(function* () {
           taskIds = [...new Set([...record.taskIds, ...assessed.result.itemIds])];
         }
         for (const taskId of taskIds) {
-          const item = yield* hubWorkRepository.get(taskId).pipe(Effect.orElseSucceed(() => null));
+          const item = yield* workItemOrNull(taskId);
           if (!item) continue;
           if (item.workerThreadId && INTERRUPTIBLE_ITEM_STATES.has(item.state)) {
             yield* interruptThread(item.workerThreadId, "cancel-delegation").pipe(
@@ -1895,9 +1931,7 @@ const make = Effect.gen(function* () {
       // so downstream bots stop and cannot wake the cancelled bot later. `visited` collects every
       // delegation ended this way.
       if (end.state === "cancelled" && options.cascade) {
-        const onward = yield* repository
-          .listDelegationsFromThread({ fromThreadId: record.toThreadId, since: record.createdAt })
-          .pipe(Effect.orElseSucceed(() => [] as readonly BotDelegationRecord[]));
+        const onward = yield* onwardDelegationsOf(record);
         for (const child of onward) {
           if (
             child.id === record.id ||
@@ -2100,12 +2134,8 @@ const make = Effect.gen(function* () {
 
   const scanProject = (projectId: ProjectId) =>
     Effect.gen(function* () {
-      const project = yield* snapshotQuery
-        .getProjectShellById(projectId)
-        .pipe(Effect.mapError(toServiceError("Could not load the project.")));
-      if (Option.isNone(project))
-        return yield* Effect.fail(fail("Project was not found.", "not-found"));
-      const root = project.value.workspaceRoot;
+      const project = yield* requireProjectShell(projectId);
+      const root = project.workspaceRoot;
       const directories = (dir: string) =>
         fileSystem.readDirectory(dir).pipe(
           Effect.flatMap((names) =>
@@ -2127,10 +2157,10 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => false));
       const takenNames = (yield* listBots()).map((bot) => bot.name);
       return {
-        project: project.value,
+        project,
         scan: suggestBotDrafts({
           projectId,
-          projectName: project.value.title,
+          projectName: project.title,
           topFolders,
           appsFolders,
           hasGitHubWorkflows,
@@ -2232,7 +2262,7 @@ const make = Effect.gen(function* () {
           kind: "bot-proposal",
           botId: input.caller.bot.id,
           title: `Save "${input.draft.name}" as a bot?`,
-          ...(input.reason ? { body: input.reason.slice(0, 4_000) } : {}),
+          ...(input.reason ? { body: input.reason.slice(0, BOT_CARD_BODY_MAX_LENGTH) } : {}),
           options: [
             { id: "create:0", label: "Create bot", tone: "primary" },
             { id: "dismiss", label: "Not now", tone: "dismiss" },
@@ -2354,9 +2384,7 @@ const make = Effect.gen(function* () {
       if (!isServerSynbotEnabled()) return null;
       const settings = yield* getSettings();
       if (!settings.controlWithoutAsking) return null;
-      const shell = yield* snapshotQuery
-        .getThreadShellById(input.callerThreadId)
-        .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationThreadShell>()));
+      const shell = yield* threadShellOption(input.callerThreadId);
       if (Option.isNone(shell)) return null;
       const turnId = shell.value.session?.activeTurnId ?? shell.value.latestTurn?.turnId ?? null;
       // Only a bot's own chat reaches the Alto check, inside resolveCaller.
@@ -2403,10 +2431,7 @@ const make = Effect.gen(function* () {
           .listDelegationsByReportMessage(messageId)
           .pipe(Effect.mapError(toServiceError("Could not load the report.")));
         if (records.length === 0) return null;
-        const sources = new Map<string, HubWorkSourceMessage>();
-        for (const record of records)
-          for (const source of record.sourceMessages) sources.set(source.messageId, source);
-        return [...sources.values()];
+        return mergeSourceMessages(records);
       }
       return null;
     });
@@ -2429,17 +2454,14 @@ const make = Effect.gen(function* () {
       }
       if (Option.isNone(pullRequests))
         return yield* Effect.fail(fail("Pull requests are unavailable.", "unavailable"));
-      const shell = yield* snapshotQuery
-        .getThreadShellById(threadId)
-        .pipe(Effect.mapError(toServiceError("Could not load the task.")));
-      if (Option.isNone(shell)) return yield* Effect.fail(fail("Task was not found.", "not-found"));
-      const pr = shell.value.lastKnownPr;
+      const shell = yield* requireTaskShell(threadId);
+      const pr = shell.lastKnownPr;
       const repositorySlug = pr ? repositoryFromPrUrl(pr.url) : null;
       if (!pr || !repositorySlug)
         return yield* Effect.fail(fail("This task has no pull request yet.", "invalid"));
       return {
         service: pullRequests.value,
-        input: { projectId: shell.value.projectId, repository: repositorySlug, number: pr.number },
+        input: { projectId: shell.projectId, repository: repositorySlug, number: pr.number },
       };
     });
 
@@ -2531,11 +2553,7 @@ const make = Effect.gen(function* () {
   const applyLocal: BotServiceShape["applyLocal"] = (input) =>
     Effect.gen(function* () {
       yield* requireEnabled;
-      const shell = yield* snapshotQuery
-        .getThreadShellById(input.threadId)
-        .pipe(Effect.mapError(toServiceError("Could not load the task.")));
-      if (Option.isNone(shell)) return yield* Effect.fail(fail("Task was not found.", "not-found"));
-      const thread = shell.value;
+      const thread = yield* requireTaskShell(input.threadId);
       const branch = thread.branch;
       if (!branch) {
         return {
@@ -2555,12 +2573,8 @@ const make = Effect.gen(function* () {
           message: "This task has a pull request; merge it through the proof instead.",
         };
       }
-      const project = yield* snapshotQuery
-        .getProjectShellById(thread.projectId)
-        .pipe(Effect.mapError(toServiceError("Could not load the project.")));
-      if (Option.isNone(project))
-        return yield* Effect.fail(fail("Project was not found.", "not-found"));
-      const cwd = project.value.workspaceRoot;
+      const project = yield* requireProjectShell(thread.projectId);
+      const cwd = project.workspaceRoot;
       const run = (operation: string, args: string[], allowNonZeroExit = false) =>
         git
           .execute({ operation, cwd, args, allowNonZeroExit, timeoutMs: 30_000 })
@@ -2661,9 +2675,7 @@ const make = Effect.gen(function* () {
           cancelledDelegationIds,
         };
       }
-      const activeDelegations = yield* repository
-        .listActiveDelegations()
-        .pipe(Effect.mapError(toServiceError("Could not load delegations.")));
+      const activeDelegations = yield* requireActiveDelegations();
       for (const record of activeDelegations) {
         if (record.settledAt !== null) {
           // Suppress already-settled-but-unreported delegations so the next sweep cannot wake
@@ -2713,9 +2725,7 @@ const make = Effect.gen(function* () {
       }
       for (const bot of yield* listBots()) {
         if (only !== null && bot.id !== only) continue;
-        const shell = yield* snapshotQuery
-          .getThreadShellById(bot.threadId)
-          .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationThreadShell>()));
+        const shell = yield* threadShellOption(bot.threadId);
         if (
           Option.isSome(shell) &&
           shell.value.session?.activeTurnId &&
@@ -2755,11 +2765,7 @@ const make = Effect.gen(function* () {
       const config = yield* projectAgentRepository
         .getConfigByCoordinatorThread(threadId)
         .pipe(Effect.mapError(toServiceError("Could not load the chat.")));
-      const profile = Option.isSome(config)
-        ? yield* repository
-            .getProfile(config.value.projectId)
-            .pipe(Effect.mapError(toServiceError("Could not load the bot.")))
-        : null;
+      const profile = Option.isSome(config) ? yield* loadProfile(config.value.projectId) : null;
       if (!profile) return yield* Effect.fail(fail("That chat is not a bot chat.", "not-found"));
       return profile;
     });
@@ -2808,16 +2814,25 @@ const make = Effect.gen(function* () {
       return reactions;
     });
 
+  /** Runs `write`, then reads the bot back, publishes it and returns it. */
+  const writeThenPublishBot = <E>(botId: ProjectId, write: Effect.Effect<void, E>) =>
+    Effect.gen(function* () {
+      yield* write;
+      const bot = yield* requireBot(botId);
+      yield* publish({ type: "bot-upserted", bot });
+      return bot;
+    });
+
   const markRead: BotServiceShape["markRead"] = (input) =>
     Effect.gen(function* () {
       yield* requireAvailable;
       yield* requireBot(input.botId);
-      yield* repository
-        .putReadMark({ projectId: input.botId, readAt: isoNow(), markedUnread: input.unread })
-        .pipe(Effect.mapError(toServiceError("Could not save the read mark.")));
-      const bot = yield* requireBot(input.botId);
-      yield* publish({ type: "bot-upserted", bot });
-      return bot;
+      return yield* writeThenPublishBot(
+        input.botId,
+        repository
+          .putReadMark({ projectId: input.botId, readAt: isoNow(), markedUnread: input.unread })
+          .pipe(Effect.mapError(toServiceError("Could not save the read mark."))),
+      );
     });
 
   // ── Approval rules ─────────────────────────────────────────────────
@@ -2872,9 +2887,7 @@ const make = Effect.gen(function* () {
   const ruleBotForThread = (threadId: ThreadId) =>
     Effect.gen(function* () {
       if (!isServerSynbotEnabled()) return null;
-      const coordinator = yield* projectAgentRepository
-        .getConfigByCoordinatorThread(threadId)
-        .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+      const coordinator = yield* coordinatorConfigOption(threadId);
       const projectId = Option.isSome(coordinator)
         ? coordinator.value.projectId
         : ((yield* hubWorkRepository.findByWorker(threadId).pipe(Effect.orElseSucceed(() => null)))
@@ -2927,9 +2940,7 @@ const make = Effect.gen(function* () {
           Effect.catch(() => Effect.succeed(false)),
         );
       if (!answered) return;
-      const config = yield* projectAgentRepository
-        .getConfig(botId)
-        .pipe(Effect.orElseSucceed(() => Option.none<ProjectAgentConfig>()));
+      const config = yield* configOption(botId);
       const botName = Option.isSome(config) ? config.value.coordinatorName : "The bot";
       const notice: BotRuleAllowedNotice = {
         botId,
@@ -3005,12 +3016,17 @@ const make = Effect.gen(function* () {
       }
       // The user answers this request themselves now; a rule never answers it as well.
       entry.claimed = true;
-      yield* repository
-        .addRule({ projectId: botId, kind: "command", command: entry.command, createdAt: isoNow() })
-        .pipe(Effect.mapError(toServiceError("Could not save the rule.")));
-      const bot = yield* requireBot(botId);
-      yield* publish({ type: "bot-upserted", bot });
-      return bot;
+      return yield* writeThenPublishBot(
+        botId,
+        repository
+          .addRule({
+            projectId: botId,
+            kind: "command",
+            command: entry.command,
+            createdAt: isoNow(),
+          })
+          .pipe(Effect.mapError(toServiceError("Could not save the rule."))),
+      );
     });
 
   const removeRule: BotServiceShape["removeRule"] = (input) =>
@@ -3018,12 +3034,12 @@ const make = Effect.gen(function* () {
       // Taking a permission back never needs an entitlement.
       yield* requireAvailable;
       yield* requireBot(input.botId);
-      yield* repository
-        .removeRule({ projectId: input.botId, kind: "command", command: input.command })
-        .pipe(Effect.mapError(toServiceError("Could not remove the rule.")));
-      const bot = yield* requireBot(input.botId);
-      yield* publish({ type: "bot-upserted", bot });
-      return bot;
+      return yield* writeThenPublishBot(
+        input.botId,
+        repository
+          .removeRule({ projectId: input.botId, kind: "command", command: input.command })
+          .pipe(Effect.mapError(toServiceError("Could not remove the rule."))),
+      );
     });
 
   // ── Stream ─────────────────────────────────────────────────────────
