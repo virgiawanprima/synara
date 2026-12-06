@@ -5,18 +5,14 @@ animal avatars, outfits, and desktop navigation mark are original Synara vector 
 
 ## Hugeicons (free, stroke rounded)
 
-The icons in `icons/` (`approve`, `arrow-down`, `arrow-left`, `arrow-right`, `branch`, `check`,
-`chevron-down`, `close`, `copy`, `deny`, `file`, `folder`, `loading`, `more`, `plus`, `search`,
-`send`, `settings`, `sidebar-right`, `star`, `stop`, `undo`) are Hugeicons free icons
+The icons in `icons/` (`arrow-down`, `arrow-right`, `check`, `chevron-down`, `close`, `file`,
+`loading`, `search`, `settings`, `star`, `stop`) are Hugeicons free icons
 (https://hugeicons.com), taken from the npm package `@hugeicons/core-free-icons` 4.3.5
 (repository https://github.com/hugeicons/hugeicons, directory `packages/core-free-icons`):
-`CheckmarkCircle02Icon` (approve), `ArrowDown02Icon` (arrow-down), `ArrowLeft01Icon`,
-`ArrowRight01Icon`, `GitBranchIcon` (branch), `Tick02Icon` (check), `ArrowDown01Icon`
-(chevron-down), `Cancel01Icon` (close), `CancelCircleIcon` (deny),
-`File01Icon` (file), `Folder01Icon` (folder), `Loading03Icon` (loading), `MoreHorizontalIcon`
-(more), `PlusSignIcon` (plus), `Search01Icon` (search), `SentIcon` (send), `Settings01Icon`
-(settings), `SidebarRightIcon` (sidebar-right), `StarIcon` (star), `StopIcon` (stop), `Undo02Icon`
-(undo), and the copy icon, as listed in HoloBot's `packages/ui/NOTICES.md`. Their path data was
+`ArrowDown02Icon` (arrow-down), `ArrowRight01Icon`, `Tick02Icon` (check), `ArrowDown01Icon`
+(chevron-down), `Cancel01Icon` (close), `File01Icon` (file), `Loading03Icon` (loading),
+`Search01Icon` (search), `Settings01Icon` (settings), `StarIcon` (star) and `StopIcon` (stop), as
+listed in HoloBot's `packages/ui/NOTICES.md`. Their path data was
 written out as plain 24x24 SVG files, unchanged.
 
 ```

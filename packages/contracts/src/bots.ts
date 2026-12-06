@@ -20,14 +20,11 @@ import { HubWorkItem } from "./hubWork";
 import { ModelSelection } from "./orchestration";
 import { PullRequestMergeMethod } from "./pullRequests";
 
-/** The id the main bot is always reachable by in tools and prompts. */
-export const SYNBOT_MAIN_BOT_SLUG = "synbot";
 export const SYNBOT_MAIN_BOT_NAME = "SynBot";
 
 /** Orchestration caps (HoloBot defaults). Tunable later; enforced on the server. */
 export const BOT_DELEGATION_MAX_DEPTH = 3;
 export const BOT_DELEGATIONS_PER_TURN = 4;
-export const BOT_ACTIVE_TASKS_PER_BOT = 1;
 export const BOT_PARALLEL_TASKS_MIN = 1;
 export const BOT_PARALLEL_TASKS_MAX = 8;
 export const BOT_PARALLEL_TASKS_DEFAULT = 3;

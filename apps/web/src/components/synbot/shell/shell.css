@@ -110,7 +110,6 @@
   flex-direction: column;
   min-height: 0;
   color: var(--hb-text);
-  --hb-sidebar-bg: transparent;
   /* Synara's sidebar rows (sidebarRowStyles.ts): hover, selected and the focus ring. */
   --synbot-row-hover: var(--sidebar-accent);
   --synbot-row-selected: var(--sidebar-selected);
@@ -242,13 +241,6 @@
   overflow-y: auto;
   padding-bottom: var(--hb-gap);
 }
-.hb .sidebar__section {
-  margin: 0;
-  padding: var(--hb-gap) calc(var(--hb-gap-sm) + var(--hb-gap-sm)) var(--hb-gap-sm);
-  font-size: var(--hb-text-xs);
-  font-weight: var(--hb-weight-semibold);
-  color: var(--hb-muted);
-}
 .hb .conversations {
   display: flex;
   flex-direction: column;
@@ -367,9 +359,6 @@
   padding: var(--hb-gap) var(--hb-gap) var(--hb-gap);
   border-top: var(--hb-hairline) solid var(--hb-border);
   flex-shrink: 0;
-}
-.hb .sidebar__foot-spacer {
-  flex: 1;
 }
 
 /* "More unreads": floats over the sidebar's foot while an unread row is out of view below. */

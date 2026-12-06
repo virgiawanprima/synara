@@ -104,11 +104,6 @@
     grid-template-columns: 1fr;
   }
 }
-.hb .bot-sheet__repos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--hb-gap-sm);
-}
 .hb .bot-sheet__hint {
   margin: 0;
   font-size: var(--hb-text-sm);

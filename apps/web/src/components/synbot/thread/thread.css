@@ -645,7 +645,6 @@
 /* The bubble's text: Synara's ChatMarkdown (links, thread links, file paths, code), set in
    HoloBot's ChatText look: the bubble's own size and color, tight paragraphs, soft code. */
 .hb .bubble .chat-markdown {
-  --hb-md-code-bg: color-mix(in srgb, currentColor 8%, transparent);
   width: auto;
   color: inherit;
   font-size: inherit;
@@ -676,9 +675,6 @@
 }
 .hb .bubble--user .chat-markdown a {
   color: inherit;
-}
-.hb .bubble--user .chat-markdown {
-  --hb-md-code-bg: color-mix(in srgb, currentColor 14%, transparent);
 }
 
 /* Inline code in a bot chat (HoloBot's and the iPhone's look): plain monospace in a greyer ink,

@@ -11,8 +11,6 @@
 .hb {
   /* Palette (light): Synara's surfaces in HoloBot's roles. */
   --hb-bg: var(--background);
-  --hb-sidebar-bg: var(--sidebar);
-  --hb-sidebar-selected: color-mix(in srgb, var(--foreground) 7%, transparent);
   --hb-card: var(--card);
   /* Dialogs and menus float with no blur behind them: Synara's opaque popover fill, so a
      translucent theme never shows the page through them. */
@@ -31,10 +29,7 @@
   --hb-chosen-border: color-mix(in srgb, var(--foreground) 45%, transparent);
   --hb-attention: var(--warning);
   --hb-on-badge: #111111;
-  --hb-banner-fill: color-mix(in srgb, var(--warning) 14%, transparent);
-  --hb-banner-text: var(--hb-tone-attention-text);
   --hb-focus: var(--ring);
-  --hb-app-blue: var(--project-blue);
 
   /* Tones: chips, dots and the proof checklist (fill, text). Synara's `*-foreground` colors
      are the text ON a filled badge, so the tinted text mixes the tone with the foreground,
@@ -74,7 +69,6 @@
   --hb-icon: 16px;
   --hb-icon-sm: 14px;
   --hb-icon-xs: 11px;
-  --hb-icon-lg: 28px;
 
   /* Controls and bars */
   --hb-control: 32px;
@@ -118,7 +112,6 @@
   --hb-weight-semibold: 600;
 
   /* Layout */
-  --hb-sidebar: 300px;
   --hb-sessions: 380px;
   --hb-thread-min: 440px;
   --hb-choice: 460px;
@@ -193,10 +186,6 @@
 .hb-icon--xs {
   width: var(--hb-icon-xs);
   height: var(--hb-icon-xs);
-}
-.hb-icon--lg {
-  width: var(--hb-icon-lg);
-  height: var(--hb-icon-lg);
 }
 
 /* Mascots: sized by the slot they sit in. */
@@ -563,16 +552,6 @@
   line-height: 1;
   white-space: nowrap;
 }
-/* An engine chip: the model's name in ink, the provider's logo before it. */
-.hb-chip.hb-chip--engine {
-  background: var(--hb-card-hover);
-  color: var(--hb-soft-text);
-}
-.hb-chip__mark {
-  flex-shrink: 0;
-  width: 12px;
-  height: 12px;
-}
 /* A running chip's spinner turns. */
 .hb-chip--active .hb-icon {
   animation: hb-chip-spin 1.2s linear infinite;
@@ -656,15 +635,6 @@
   font-weight: var(--hb-weight-semibold);
   line-height: 1.3;
 }
-.hb-text--heading {
-  font-size: var(--hb-text-lg);
-  font-weight: var(--hb-weight-semibold);
-  line-height: 1.35;
-}
-.hb-text--body {
-  font-size: var(--hb-text-chat);
-  line-height: var(--hb-line);
-}
 .hb-text--label {
   font-size: var(--hb-text-md);
   font-weight: var(--hb-weight-medium);
@@ -674,21 +644,8 @@
   font-size: var(--hb-text-sm);
   line-height: 1.45;
 }
-.hb-text--caption {
-  font-size: var(--hb-text-xs);
-  line-height: 1.4;
-}
-.hb-text--soft {
-  color: var(--hb-soft-text);
-}
 .hb-text--muted {
   color: var(--hb-muted);
-}
-.hb-text--attention {
-  color: var(--hb-tone-attention-text);
-}
-.hb-text--bad {
-  color: var(--hb-tone-bad-text);
 }
 .hb-text--truncate {
   min-width: 0;
@@ -959,7 +916,6 @@
 .hb .tile,
 .hb .thread-pill,
 .hb button.choice__row,
-.hb .card-fold,
 .hb .task-bar__pr,
 .hb .timeline__name,
 .hb .bubble__more,
@@ -975,7 +931,6 @@
 .hb .tile:hover,
 .hb .thread-pill:hover,
 .hb button.choice__row:hover,
-.hb .card-fold:hover,
 .hb .task-bar__pr:hover,
 .hb .timeline__name:hover,
 .hb .bubble__more:hover,

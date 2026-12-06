@@ -196,8 +196,8 @@ export function Dot({ tone, small }: { readonly tone: DotTone; readonly small?: 
 
 // ── Text ─────────────────────────────────────────────────────────────
 
-export type TextVariant = "title" | "heading" | "body" | "label" | "small" | "caption";
-export type TextTone = "default" | "soft" | "muted" | "attention" | "bad";
+export type TextVariant = "title" | "label" | "small";
+export type TextTone = "default" | "muted";
 
 export function Text({
   variant,
