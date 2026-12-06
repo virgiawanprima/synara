@@ -8,6 +8,8 @@ import {
 import { BOT_TEMPLATES } from "@synara/shared/bots";
 import { describe, expect, it } from "vitest";
 
+import { makeBot } from "~/synbot/synbotTestFixtures";
+
 import {
   applyBotTemplate,
   availableBotTemplates,
@@ -30,27 +32,15 @@ const codex: ModelSelection = { provider: "codex", model: "gpt-5-codex" };
 const projectA = ProjectId.makeUnsafe("project-a");
 const projectB = ProjectId.makeUnsafe("project-b");
 
-function bot(overrides: Partial<Bot> = {}): Bot {
-  return {
-    id: ProjectId.makeUnsafe("bot-1"),
-    kind: "bot",
-    name: "Frontend",
+const bot = (overrides: Partial<Bot> = {}): Bot =>
+  makeBot({
     role: "Interfaces",
-    mascot: { shape: "clover", color: "#2fb36b" },
     instructions: "Match the tokens.",
     scope: { projects: "all", paths: ["apps/web/**"] },
     modelSelection: luna,
-    autonomy: "auto",
-    pinnedSkills: [],
-    pinned: false,
-    threadId: ThreadId.makeUnsafe("thread-1"),
-    status: "idle",
     revision: 4,
-    createdAt: "2026-11-05T00:00:00.000Z",
-    updatedAt: "2026-11-05T00:00:00.000Z",
     ...overrides,
-  };
-}
+  });
 
 describe("templates", () => {
   it("finds templates by name, ignoring case", () => {

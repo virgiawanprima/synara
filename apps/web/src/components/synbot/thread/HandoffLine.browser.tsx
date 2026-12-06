@@ -16,6 +16,7 @@ import { render } from "vitest-browser-react";
 
 import { EMPTY_SYNBOT_DATA } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
+import { makeBot } from "~/synbot/synbotTestFixtures";
 
 const nav = vi.hoisted(() => ({ openBot: vi.fn(), openTask: vi.fn() }));
 const api = vi.hoisted(() => ({
@@ -43,25 +44,13 @@ vi.mock("./useBotThread", () => ({
 
 import { HandoffLine } from "./HandoffLine";
 
-const bot = (overrides: Partial<Bot>): Bot => ({
-  id: ProjectId.makeUnsafe("bot-a"),
-  kind: "bot",
-  name: "X Post Ideas",
-  role: "Posts",
-  mascot: { shape: "clover", color: "#2f7bf5" },
-  instructions: "",
-  scope: { projects: "all", paths: [] },
-  modelSelection: { provider: "codex", model: "gpt-6-luna" } as Bot["modelSelection"],
-  autonomy: "auto",
-  pinnedSkills: [],
-  pinned: false,
-  threadId: ThreadId.makeUnsafe("thread-a"),
-  status: "idle",
-  revision: 1,
-  createdAt: "2026-11-05T00:00:00.000Z",
-  updatedAt: "2026-11-05T00:00:00.000Z",
-  ...overrides,
-});
+const bot = (overrides: Partial<Bot>): Bot =>
+  makeBot({
+    name: "X Post Ideas",
+    role: "Posts",
+    mascot: { shape: "clover", color: "#2f7bf5" },
+    ...overrides,
+  });
 
 const jarvis = bot({
   id: ProjectId.makeUnsafe("main"),

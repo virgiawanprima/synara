@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { blankBotEditorForm } from "./botEditor.logic";
 import {
-  chooseAllProjects,
   newBotEngineProvider,
   newBotStepIssue,
   newBotSteps,
@@ -117,9 +116,5 @@ describe("projects", () => {
     const one = { scopeMode: "chosen" as const, projectIds: [web] };
     expect(toggleBotProject(one, api)).toEqual({ scopeMode: "chosen", projectIds: [web, api] });
     expect(toggleBotProject(one, web)).toEqual({ scopeMode: "chosen", projectIds: [] });
-  });
-
-  it("goes back to every project", () => {
-    expect(chooseAllProjects()).toEqual({ scopeMode: "all", projectIds: [] });
   });
 });

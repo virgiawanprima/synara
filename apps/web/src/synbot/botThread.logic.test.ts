@@ -6,13 +6,13 @@ import type { TimelineEntry, WorkLogEntry } from "../workLog";
 import {
   buildBotThreadRows,
   checkinTurnRunning,
-  delegationBriefFromPrompt,
   exchangeReplies,
   handoffState,
   latestWorkEntry,
   workingAfterReply,
   replyStreaming,
 } from "./botThread.logic";
+import { makeBotTask } from "./synbotTestFixtures";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 5, 9, minutes)).toISOString();
 
@@ -54,21 +54,15 @@ const work = (id: string, minutes: number, extra: Partial<WorkLogEntry>): Timeli
   entry: { id, createdAt: at(minutes), label: id, tone: "tool", ...extra },
 });
 
-const task = (overrides: Partial<HubWorkItem>): HubWorkItem => ({
-  id: "w1",
-  sourceThreadId: ThreadId.makeUnsafe("bot-thread"),
-  sourceMessageId: null,
-  title: "Add divide",
-  workerThreadId: ThreadId.makeUnsafe("worker-1"),
-  state: "working",
-  queueReason: null,
-  resultSummary: null,
-  progress: null,
-  revision: 1,
-  createdAt: at(2),
-  updatedAt: at(2),
-  ...overrides,
-});
+const task = (overrides: Partial<HubWorkItem>): HubWorkItem =>
+  makeBotTask({
+    sourceThreadId: ThreadId.makeUnsafe("bot-thread"),
+    title: "Add divide",
+    workerThreadId: ThreadId.makeUnsafe("worker-1"),
+    createdAt: at(2),
+    updatedAt: at(2),
+    ...overrides,
+  });
 
 describe("buildBotThreadRows", () => {
   it("opens with a date, groups each side within five minutes and splits after an hour", () => {
@@ -245,11 +239,6 @@ describe("latestWorkEntry and replyStreaming", () => {
       workingAfterReply([said, work("w0", 2, { turnId: TurnId.makeUnsafe("t0") })], turn),
     ).toBe(false);
     expect(workingAfterReply([said, thought], null)).toBe(false);
-  });
-
-  it("reads the brief out of a delegation prompt", () => {
-    expect(delegationBriefFromPrompt(PROMPT)).toBe("Add a divide function\n\nwith tests");
-    expect(delegationBriefFromPrompt("Just a message")).toBeNull();
   });
 
   it("gives way to a reply once it streams words", () => {

@@ -1,11 +1,4 @@
-import {
-  DEFAULT_BOT_SETTINGS,
-  ProjectId,
-  ThreadId,
-  type Bot,
-  type BotDelegation,
-  type HubWorkItem,
-} from "@synara/contracts";
+import { DEFAULT_BOT_SETTINGS, ProjectId, ThreadId, type BotDelegation } from "@synara/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -24,42 +17,10 @@ import {
   taskEntryForThread,
   tasksForBot,
 } from "./synbotState.logic";
+import { makeBot, makeBotTask } from "./synbotTestFixtures";
 
-const bot = (overrides: Partial<Bot>): Bot => ({
-  id: ProjectId.makeUnsafe("bot-a"),
-  kind: "bot",
-  name: "Frontend",
-  role: "UI",
-  mascot: { shape: "clover", color: "#2fb36b" },
-  instructions: "",
-  scope: { projects: "all", paths: [] },
-  modelSelection: { provider: "codex", model: "gpt-6-luna" } as Bot["modelSelection"],
-  autonomy: "auto",
-  pinnedSkills: [],
-  pinned: false,
-  threadId: ThreadId.makeUnsafe("thread-a"),
-  status: "idle",
-  revision: 1,
-  createdAt: "2026-11-05T00:00:00.000Z",
-  updatedAt: "2026-11-05T00:00:00.000Z",
-  ...overrides,
-});
-
-const task = (overrides: Partial<HubWorkItem>): HubWorkItem => ({
-  id: "w1",
-  sourceThreadId: ThreadId.makeUnsafe("thread-a"),
-  sourceMessageId: null,
-  title: "Fix the button",
-  workerThreadId: null,
-  state: "working",
-  queueReason: null,
-  resultSummary: null,
-  progress: null,
-  revision: 1,
-  createdAt: "2026-11-05T00:00:00.000Z",
-  updatedAt: "2026-11-05T00:00:00.000Z",
-  ...overrides,
-});
+const bot = makeBot;
+const task = makeBotTask;
 
 describe("applyBotStreamEvent", () => {
   it("replaces state on snapshot and upserts bots, settings and delegations", () => {
