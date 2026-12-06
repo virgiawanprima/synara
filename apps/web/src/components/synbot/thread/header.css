@@ -1,0 +1,171 @@
+/* FILE: header.css
+   Purpose: The bot chat's floating header (ThreadPane.tsx's ThreadHeader): no bar, only
+            capsules over a short fade from the pane's ground. At the center the bot's face and
+            name (or "Details" while they show), under it the chat's permission, model and
+            context controls (ChatView draws them there); ⓘ on the right (filled while the
+            details show); on the left the sidebar's toggle on a narrow window, or "‹ Chat" while
+            the details show. Every value is a kit token (kit/holobot.css). Overrides of
+            thread.css's top strip live here. */
+
+.hb .thread-pane__top > header.thread-head {
+  pointer-events: none;
+}
+.hb .thread-head {
+  --thread-head-capsule: 38px;
+  display: grid;
+  grid-template-columns:
+    minmax(var(--thread-head-capsule), 1fr)
+    minmax(0, auto)
+    minmax(var(--thread-head-capsule), 1fr);
+  grid-template-rows: var(--hb-bar) auto;
+  align-items: center;
+  column-gap: var(--hb-gap-sm);
+  padding: 0 var(--hb-gutter) var(--hb-gap);
+  box-sizing: border-box;
+  /* The rows fade out under it; the ground under the capsules fades the same way. */
+  background: linear-gradient(to bottom, var(--hb-bg) 0%, var(--hb-bg) 55%, transparent 100%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* In the rail layout the capsules sit on the shell's band, which paints its own ground. */
+[data-sidebar-layout="rail"] .hb .thread-head {
+  background: none;
+}
+.hb .thread-head__start,
+.hb .thread-head__center,
+.hb .thread-head__end {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  grid-row: 1;
+}
+.hb .thread-head__start {
+  grid-column: 1;
+  justify-content: flex-start;
+}
+.hb .thread-head__center {
+  grid-column: 2;
+  justify-content: center;
+}
+.hb .thread-head__end {
+  grid-column: 3;
+  justify-content: flex-end;
+}
+
+/* One capsule look for every control in the header: the card's fill, a hairline, a soft
+   shadow. No `display` here: the sidebar's toggle keeps its own `md:hidden`. */
+.hb .thread-head__capsule {
+  height: var(--thread-head-capsule);
+  margin: 0;
+  box-sizing: border-box;
+  border: var(--hb-hairline) solid var(--hb-border-strong);
+  border-radius: var(--hb-pill);
+  background: var(--hb-card);
+  box-shadow: var(--hb-shadow-float);
+  color: var(--hb-text);
+  font: inherit;
+  font-family: var(--hb-font);
+  font-size: var(--hb-text-md);
+  pointer-events: auto;
+}
+.hb button.thread-head__capsule {
+  cursor: pointer;
+}
+.hb button.thread-head__capsule:hover {
+  background: var(--hb-card-hover);
+}
+.hb .thread-head__capsule:focus-visible {
+  outline: 2px solid var(--hb-focus);
+  outline-offset: 2px;
+}
+.hb .thread-head__round {
+  width: var(--thread-head-capsule);
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+.hb .thread-head__info {
+  display: inline-flex;
+  color: var(--hb-soft-text);
+}
+/* ⓘ while the details show: filled with ink, the icon inverted. */
+.hb .thread-head__info[aria-pressed="true"],
+.hb .thread-head__info[aria-pressed="true"]:hover {
+  border-color: var(--hb-text);
+  background: var(--hb-text);
+  color: var(--hb-bg);
+}
+
+/* The bot's face and name. */
+.hb .thread-head__name {
+  --hb-avatar-pill: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hb-gap-sm);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 14px 0 5px;
+  font-weight: var(--hb-weight-semibold);
+}
+.hb .thread-head__name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hb .thread-head__title {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--hb-gutter);
+  font-weight: var(--hb-weight-semibold);
+  white-space: nowrap;
+}
+.hb .thread-head__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hb-gap-xs);
+  padding: 0 14px 0 8px;
+  font-weight: var(--hb-weight-medium);
+}
+.hb .thread-head__back svg {
+  color: var(--hb-soft-text);
+}
+
+/* The chat's controls under the name: the composer's own triggers, centered and small. */
+.hb .thread-head__model {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: center;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  padding-top: var(--hb-gap-sm);
+  pointer-events: auto;
+}
+.hb .thread-head__model:empty {
+  display: none;
+}
+/* While the details show, the controls keep their place (ChatView still draws them there). */
+.hb .thread-head[data-details] .thread-head__model {
+  visibility: hidden;
+}
+
+/* The details replace the chat: its error banner and rows step aside with it. */
+.hb .thread-pane[data-details] .thread-pane__banner {
+  display: none;
+}
+.hb .thread-pane[data-details] > .thread-pane__chat {
+  visibility: hidden;
+}
+
+/* A phone: the capsules tighten so the name keeps most of the width. */
+@container (max-width: 480px) {
+  .hb .thread-head {
+    --thread-head-capsule: 34px;
+    padding-inline: var(--hb-gap);
+  }
+  .hb .thread-head__back {
+    padding-right: var(--hb-gap);
+  }
+}

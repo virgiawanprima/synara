@@ -1,45 +1,41 @@
 // FILE: ThreadPane.tsx
-// Purpose: A bot's thread on the SynBot page (HoloBot's thread/TopBar.tsx and ThreadPane.tsx):
-//          the rows scroll under a floating top strip (on the left the name pill with the bot's
-//          face and name, which opens its sheet; on the right the chat's permission, model and
-//          context controls, which ChatView draws there instead of under the composer, then More
-//          with Default model (the bot's engine for new chats and tasks, in a submenu), Edit and
-//          Settings) and Synara's own composer floats over their end, its Send button in
-//          HoloBot's metal ring: the pane is Synara's ChatView for the bot's thread, with
-//          HoloBot's rows (MessageList) in its transcript's place. The strip publishes its
-//          height (--thread-top) and the composer's comes from ChatView, so the list keeps its
-//          first and last rows clear of them and fades only where it runs under them; the
-//          thread's error banner (Synara's own, drawn by the rows) sits under the strip.
+// Purpose: A bot's thread on the SynBot page (HoloBot's ThreadPane.tsx): the rows scroll under
+//          a floating header with no bar (the bot's face and name in a centered capsule, the
+//          chat's permission, model and context controls under it, which ChatView draws there
+//          instead of under the composer, and ⓘ on the right) and Synara's own composer floats
+//          over their end, its Send button in HoloBot's metal ring: the pane is Synara's ChatView
+//          for the bot's thread, with HoloBot's rows (MessageList) in its transcript's place.
+//          The header publishes its height (--thread-top) and the composer's comes from
+//          ChatView, so the list keeps its first and last rows clear of them and fades only
+//          where it runs under them; the thread's error banner (Synara's own, drawn by the rows)
+//          sits under the header. The name capsule and ⓘ show the bot's details (BotDetails) in
+//          place of the chat, which stays mounted underneath so its draft and scroll survive.
 //          Diffs and browser links open in the thread's own view, thread links in the SynBot
 //          page.
 // Layer: SynBot thread UI
 // Exports: ThreadPane
 
-import type { Bot, ModelSelection, ThreadId } from "@synara/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import type { Bot, ThreadId } from "@synara/contracts";
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { useTranslation } from "~/i18n";
-import { readNativeApi } from "~/nativeApi";
+import { ChevronLeftIcon, InfoIcon } from "~/lib/icons";
 import type { SplitViewPanePanelState } from "~/splitViewStore";
-import { useSynbotStore } from "~/synbot/synbotStore";
 
 import { DeferredChatView, noopChatSurfaceAction } from "../../chat/ChatThreadSurfacePrimitives";
 import type { ChatTranscriptSlotInput } from "../../chat/chatTranscriptSlot";
 import { SidebarTrigger } from "../../ui/sidebar";
-import { toastManager } from "../../ui/toast";
 import { BotFace, botMood } from "../BotFace";
-import { useBotEditor } from "../editor/botEditorStore";
-import { IconButton, SendRing, Strip } from "../kit/controls";
+import { BotDetails } from "../editor/BotDetails";
+import { SendRing } from "../kit/controls";
 import { Backdrop } from "../kit/Backdrop";
-import { Menu, type MenuEntry } from "../kit/Menu";
+import { useBotDetails } from "../synbotNav";
 import { useEmbeddedChatPanels, useOpenThreadLink } from "./chatLinks";
 import { MessageList } from "./MessageList";
 import type { TranscriptEdges } from "./Transcript";
 import { useBotAnswering } from "./useBotThread";
-import { useEngineMenu } from "./useEngineMenu";
 import "./thread.css";
+import "./header.css";
 
 /** The top strip's height, published on the pane: the list keeps its first row clear of it. */
 function useBarHeights(pane: RefObject<HTMLElement | null>, top: RefObject<HTMLElement | null>) {
@@ -54,100 +50,75 @@ function useBarHeights(pane: RefObject<HTMLElement | null>, top: RefObject<HTMLE
   }, [pane, top]);
 }
 
-/** Saves the bot's chat engine (bots.update with the revision it has). */
-function useSaveEngine(bot: Bot) {
-  const { t } = useTranslation();
-  return useCallback(
-    (modelSelection: ModelSelection) => {
-      const api = readNativeApi();
-      if (!api) return;
-      void api.bots
-        .update({ id: bot.id, expectedRevision: bot.revision, modelSelection })
-        .then((next) => useSynbotStore.getState().applyEvent({ type: "bot-upserted", bot: next }))
-        .catch((error: unknown) =>
-          toastManager.add({
-            type: "error",
-            title: t("synbot:engineFailed"),
-            description: describeErrorMessage(error, String(error)),
-          }),
-        );
-    },
-    [bot.id, bot.revision, t],
-  );
-}
-
-/** More: Default model (a submenu, so the engine list never buries the rest), Edit bot and
- * SynBot settings. */
-function MoreMenu({ bot }: { readonly bot: Bot }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const openEdit = useBotEditor((store) => store.openEdit);
-  const engine = useEngineMenu({ selection: bot.modelSelection, onChange: useSaveEngine(bot) });
-  const items: readonly MenuEntry[] = [
-    {
-      id: "engine",
-      label: t("synbot:defaultModel"),
-      detail: engine.label,
-      hint: t("synbot:defaultModelHint"),
-      submenu: engine.items,
-    },
-    { rule: true },
-    { id: "edit", label: t("synbot:editBotItem"), onSelect: () => openEdit(bot.id) },
-    {
-      id: "settings",
-      label: t("synbot:settings"),
-      onSelect: () => void navigate({ to: "/settings", search: { section: "synbot" } }),
-    },
-  ];
-  return (
-    <Menu
-      trigger={<IconButton icon="more" kind="ghost" label={t("synbot:more")} />}
-      items={items}
-      label={t("synbot:more")}
-      onOpenChange={(open) => engine.setOpen(open)}
-    />
-  );
-}
-
-function TopBar({
+/** The floating header (no bar): the bot's face and name in a capsule at the center, the chat's
+ * permission, model and context controls under it (ChatView draws them there), ⓘ on the right.
+ * Both the capsule and ⓘ toggle the details; while they show, the capsule reads "Details" and
+ * "‹ Chat" on the left goes back. On a narrow window the sidebar's toggle is a capsule on the
+ * left. */
+function ThreadHeader({
   bot,
   answering,
+  details,
+  onDetails,
   controlsRef,
 }: {
   readonly bot: Bot;
   readonly answering: boolean;
+  readonly details: boolean;
+  readonly onDetails: (open: boolean) => void;
   /** Where ChatView draws the chat's controls. */
   readonly controlsRef: (element: HTMLDivElement | null) => void;
 }) {
   const { t } = useTranslation();
-  const openEdit = useBotEditor((store) => store.openEdit);
   return (
-    <Strip
-      className="thread-strip"
-      leading={
-        <>
-          <SidebarTrigger
-            aria-label={t("workspace:sidebar_toggleThreadSidebar")}
-            className="size-11 shrink-0 md:hidden"
-          />
+    <header className="thread-head" data-details={details || undefined}>
+      <div className="thread-head__start">
+        {details ? (
           <button
             type="button"
-            className="thread-pill"
-            title={t("synbot:editBot", { name: bot.name })}
-            onClick={() => openEdit(bot.id)}
+            className="thread-head__capsule thread-head__back"
+            aria-label={t("synbot:backToChat")}
+            onClick={() => onDetails(false)}
+          >
+            <ChevronLeftIcon aria-hidden className="size-4" />
+            <span>{t("synbot:chat")}</span>
+          </button>
+        ) : (
+          <SidebarTrigger
+            aria-label={t("workspace:sidebar_toggleThreadSidebar")}
+            className="thread-head__capsule thread-head__round md:hidden"
+          />
+        )}
+      </div>
+      <div className="thread-head__center">
+        {details ? (
+          <h2 className="thread-head__capsule thread-head__title">{t("synbot:details")}</h2>
+        ) : (
+          <button
+            type="button"
+            className="thread-head__capsule thread-head__name"
+            title={t("synbot:detailsOpen")}
+            onClick={() => onDetails(true)}
           >
             <BotFace bot={bot} size="pill" mood={answering ? "working" : botMood(bot.status)} />
-            <span className="thread-pill__name">{bot.name}</span>
+            <span className="thread-head__name-text">{bot.name}</span>
           </button>
-        </>
-      }
-      trailing={
-        <>
-          <div className="thread-controls" ref={controlsRef} />
-          <MoreMenu bot={bot} />
-        </>
-      }
-    />
+        )}
+      </div>
+      <div className="thread-head__end">
+        <button
+          type="button"
+          className="thread-head__capsule thread-head__round thread-head__info"
+          aria-label={t("synbot:details")}
+          aria-pressed={details}
+          title={details ? t("synbot:backToChat") : t("synbot:detailsOpen")}
+          onClick={() => onDetails(!details)}
+        >
+          <InfoIcon aria-hidden className="size-[18px]" />
+        </button>
+      </div>
+      <div className="thread-head__model" ref={controlsRef} />
+    </header>
   );
 }
 
@@ -162,11 +133,16 @@ const EMBEDDED_PANEL_STATE: SplitViewPanePanelState = {
 export function ThreadPane({
   bot,
   openWorkerThreadId,
+  details,
 }: {
   readonly bot: Bot;
   readonly openWorkerThreadId: ThreadId | null;
+  /** The bot's details show in place of its chat (`?info=1`). */
+  readonly details: boolean;
 }) {
   const { t } = useTranslation();
+  const showDetails = useBotDetails();
+  const onDetails = useCallback((open: boolean) => showDetails(bot, open), [bot, showDetails]);
   const pane = useRef<HTMLElement>(null);
   const top = useRef<HTMLDivElement>(null);
   useBarHeights(pane, top);
@@ -189,13 +165,25 @@ export function ThreadPane({
       className="hb-pane hb-pane--fill thread-pane"
       data-under-top={edges.top || undefined}
       data-under-bottom={edges.bottom || undefined}
+      data-details={details || undefined}
     >
       <Backdrop />
       <div className="thread-pane__top" ref={top}>
-        <TopBar bot={bot} answering={answering} controlsRef={setControls} />
+        <ThreadHeader
+          bot={bot}
+          answering={answering}
+          details={details}
+          onDetails={onDetails}
+          controlsRef={setControls}
+        />
         <div className="thread-pane__banner" ref={setBannerTarget} />
       </div>
-      <div className="thread-pane__chat">
+      {/* The chat stays mounted under the details, so its draft and scroll survive them. */}
+      <div
+        className="thread-pane__chat"
+        inert={details || undefined}
+        aria-hidden={details || undefined}
+      >
         <DeferredChatView
           key={bot.threadId}
           threadId={bot.threadId}
@@ -212,11 +200,13 @@ export function ThreadPane({
           onOpenLinkedThread={openThreadLink}
           openHubWorkerThreadId={openWorkerThreadId}
           renderTranscript={renderTranscript}
+          dockPendingApprovals
           composerPlaceholder={t("synbot:placeholder", { name: bot.name })}
           composerStatusTarget={controls}
           composerSendUnderlay={<SendRing moving={answering} />}
         />
       </div>
+      {details ? <BotDetails bot={bot} /> : null}
     </section>
   );
 }

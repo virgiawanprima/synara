@@ -1,4 +1,10 @@
-import { MessageId, ThreadId, TurnId, type HubWorkItem } from "@synara/contracts";
+import {
+  MessageId,
+  ThreadId,
+  TurnId,
+  type BotDelegationState,
+  type HubWorkItem,
+} from "@synara/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { ChatMessage } from "../types";
@@ -7,9 +13,19 @@ import {
   batonState,
   buildBotThreadRows,
   checkinTurnRunning,
+  createdBotOf,
   delegationBriefFromPrompt,
+  delegationStep,
+  firstLine,
   latestWorkStep,
+  planProgress,
+  planSpan,
+  presenceParts,
   replyStreaming,
+  workingAfterReply,
+  runEnds,
+  runningOutgoing,
+  delegationShownState,
 } from "./botThread.logic";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 5, 9, minutes)).toISOString();
@@ -174,10 +190,35 @@ describe("buildBotThreadRows", () => {
       ],
       tasks: [],
     });
-    expect(rows.filter((row) => row.kind === "card").map((row) => row.key)).toEqual([
+    expect(rows.filter((row) => row.kind !== "separator").map((row) => row.key)).toEqual([
       "card:card-1",
-      "card:deleg:from",
+      "plan:deleg:from",
     ]);
+  });
+
+  it("joins the hand-offs of one request in a row into one plan, one each when unknown", () => {
+    const handoff = (id: string, minutes: number) =>
+      work(id, minutes, {
+        synbotNotice: { kind: "synbot.delegation", payload: { delegationId: id } },
+      });
+    const requests: Record<string, string> = { d1: "r1", d2: "r1", d4: "r1", d5: "r2" };
+    const rows = buildBotThreadRows({
+      entries: [
+        handoff("d1", 0),
+        handoff("d2", 0),
+        handoff("d3", 0),
+        message("a1", "assistant", 1),
+        handoff("d4", 1),
+        handoff("d5", 1),
+      ],
+      tasks: [],
+      requestOf: (id) => requests[id] ?? null,
+    });
+    expect(
+      rows.flatMap((row) =>
+        row.kind === "plan" ? [row.items.map((item) => item.entryId).join("+")] : [],
+      ),
+    ).toEqual(["d1+d2", "d3", "d4", "d5"]);
   });
 
   it("folds a task's worker notices into one card at its latest notice", () => {
@@ -231,6 +272,18 @@ describe("latestWorkStep and replyStreaming", () => {
     ];
     expect(latestWorkStep(entries, turn)).toBe("Read README.md");
     expect(latestWorkStep(entries, null)).toBeNull();
+  });
+
+  it("keeps working after its words when a step follows them in the running turn", () => {
+    const turn = TurnId.makeUnsafe("t1");
+    const said = message("a1", "assistant", 1, "Got it.", { streaming: true });
+    const thought = work("w1", 2, { turnId: turn, tone: "thinking", label: "Thinking" });
+    expect(workingAfterReply([said, thought], turn)).toBe(true);
+    expect(workingAfterReply([thought, said], turn)).toBe(false);
+    expect(
+      workingAfterReply([said, work("w0", 2, { turnId: TurnId.makeUnsafe("t0") })], turn),
+    ).toBe(false);
+    expect(workingAfterReply([said, thought], null)).toBe(false);
   });
 
   it("reads the brief out of a delegation prompt", () => {
@@ -306,5 +359,156 @@ describe("batonState", () => {
   it("counts a just-sent hand-off, or one before the snapshot loads, as sent", () => {
     expect(batonState({ ...base, createdAt: new Date(now - 5_000).toISOString() })).toBe("sent");
     expect(batonState({ ...base, snapshotReady: false })).toBe("sent");
+  });
+});
+
+const delegation = (
+  state: BotDelegationState,
+  createdAt: string,
+  startedAt: string | null = null,
+  settledAt: string | null = null,
+) => ({ state, createdAt, startedAt, settledAt });
+
+const steps = (status: "pending" | "inProgress" | "completed", text: string) => ({
+  revision: 1,
+  steps: [{ id: text, text, status }],
+});
+
+const bot = (id: string, name: string, createdAt: string) => ({
+  id: id as never,
+  kind: "bot" as const,
+  name,
+  createdAt,
+});
+
+describe("plans", () => {
+  it("counts every hand-off that is over as done, failed and stopped too", () => {
+    expect(planProgress(["completed", "working", "failed", "cancelled"])).toEqual({
+      done: 3,
+      total: 4,
+    });
+  });
+
+  it("spans from the first start to the last end, open while one still runs", () => {
+    const done = [
+      delegation("completed", at(0), at(1), at(3)),
+      delegation("failed", at(0), null, at(5)),
+    ];
+    expect(planSpan(done)).toEqual({ start: at(0), end: at(5) });
+    expect(planSpan([...done, delegation("working", at(2), at(2))])).toEqual({
+      start: at(0),
+      end: null,
+    });
+    expect(planSpan([])).toEqual({ start: null, end: null });
+  });
+
+  it("finds the asking thread's hand-offs still being worked on, oldest first", () => {
+    const outgoing = [
+      {
+        id: "b",
+        fromThreadId: ThreadId.makeUnsafe("t1"),
+        state: "working" as const,
+        createdAt: at(2),
+      },
+      {
+        id: "a",
+        fromThreadId: ThreadId.makeUnsafe("t1"),
+        state: "sent" as const,
+        createdAt: at(1),
+      },
+      {
+        id: "c",
+        fromThreadId: ThreadId.makeUnsafe("t1"),
+        state: "waiting" as const,
+        createdAt: at(0),
+      },
+      {
+        id: "d",
+        fromThreadId: ThreadId.makeUnsafe("t2"),
+        state: "working" as const,
+        createdAt: at(0),
+      },
+      {
+        id: "e",
+        fromThreadId: ThreadId.makeUnsafe("t1"),
+        state: "completed" as const,
+        createdAt: at(0),
+      },
+    ];
+    expect(runningOutgoing(outgoing, "t1").map((entry) => entry.id)).toEqual(["a", "b"]);
+  });
+
+  it("names two bots, then the first and how many more", () => {
+    expect(presenceParts(["A"])).toEqual({ shown: ["A"], more: 0 });
+    expect(presenceParts(["A", "B"])).toEqual({ shown: ["A", "B"], more: 0 });
+    expect(presenceParts(["A", "B", "C"])).toEqual({ shown: ["A"], more: 2 });
+  });
+
+  it("reads the step under way from the hand-off's own tasks", () => {
+    const tasks = [
+      { id: "t1", progress: steps("completed", "Read the file") },
+      { id: "t2", progress: steps("inProgress", "Check the links") },
+      { id: "t3", progress: steps("inProgress", "Not this one") },
+    ];
+    expect(delegationStep({ taskIds: ["t1", "t2"] }, tasks)).toBe("Check the links");
+    expect(delegationStep({ taskIds: ["t1"] }, tasks)).toBeNull();
+    expect(delegationStep({ taskIds: [] }, tasks)).toBeNull();
+  });
+});
+
+describe("runEnds", () => {
+  it("puts a speaker's face at the last row of each run", () => {
+    expect(runEnds(["bot", "bot", null, "from:d1", "bot", "bot"])).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+});
+
+describe("firstLine", () => {
+  it("takes a brief's first line that has words", () => {
+    expect(firstLine("\n  Read core-concepts.md  \nthen the rest")).toBe("Read core-concepts.md");
+    expect(firstLine("")).toBe("");
+  });
+});
+
+describe("createdBotOf", () => {
+  const card = {
+    kind: "bot-proposal" as const,
+    createdAt: at(0),
+    drafts: [{ name: "Changelog index", role: "", scope: { kind: "all" } }] as never,
+  };
+  it("finds the one bot the chosen draft became", () => {
+    expect(createdBotOf(card, "create:0", [bot("b1", "Changelog index", at(1))])).toMatchObject({
+      id: "b1",
+    });
+  });
+
+  it("cannot tell for a dismiss, an older namesake, or two namesakes", () => {
+    expect(createdBotOf(card, "dismiss", [bot("b1", "Changelog index", at(1))])).toBeNull();
+    expect(
+      createdBotOf(card, "create:0", [bot("b1", "Changelog index", "2020-01-01T00:00:00.000Z")]),
+    ).toBeNull();
+    expect(
+      createdBotOf(card, "create:0", [
+        bot("b1", "Changelog index", at(1)),
+        bot("b2", "Changelog index", at(2)),
+      ]),
+    ).toBeNull();
+    expect(createdBotOf({ ...card, kind: "git-init" }, "create:0", [])).toBeNull();
+  });
+});
+
+describe("delegationShownState", () => {
+  it("reads a running hand-off as waiting while its bot waits on the user", () => {
+    expect(delegationShownState("working", "waiting")).toBe("waiting");
+    expect(delegationShownState("sent", "waiting")).toBe("waiting");
+    expect(delegationShownState("working", "working")).toBe("working");
+    expect(delegationShownState("completed", "waiting")).toBe("completed");
+    expect(delegationShownState("working", undefined)).toBe("working");
   });
 });

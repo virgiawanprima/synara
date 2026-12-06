@@ -144,6 +144,7 @@ export function DeferredChatView(props: {
   onCloseThreadPane?: () => void;
   onOpenLinkedThread?: (threadId: ThreadId) => void;
   renderTranscript?: ComponentProps<typeof ChatView>["renderTranscript"];
+  dockPendingApprovals?: boolean;
   openHubWorkerThreadId?: ThreadId | null;
   composerPlaceholder?: string;
   composerStatusTarget?: HTMLElement | null;
@@ -198,6 +199,7 @@ export function DeferredChatView(props: {
       {...(props.onOpenLinkedThread ? { onOpenLinkedThread: props.onOpenLinkedThread } : {})}
       openHubWorkerThreadId={props.openHubWorkerThreadId ?? null}
       {...(props.renderTranscript ? { renderTranscript: props.renderTranscript } : {})}
+      {...(props.dockPendingApprovals ? { dockPendingApprovals: true } : {})}
       {...(props.composerPlaceholder ? { composerPlaceholder: props.composerPlaceholder } : {})}
       {...(props.composerStatusTarget !== undefined
         ? { composerStatusTarget: props.composerStatusTarget }

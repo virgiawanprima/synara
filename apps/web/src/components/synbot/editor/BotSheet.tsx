@@ -1,73 +1,42 @@
 // FILE: BotSheet.tsx
-// Purpose: The bot sheet (HoloBot's bots/BotSheet.tsx and BotSheetHost.tsx). The host shows a
-//          new bot in steps (NewBotDialog) and the coding team and every edit here. The coding
-//          team makes its missing bots at once; a bot's sheet has its mascot (shape and color),
-//          name and role, then the same rows as New bot (BotFields.tsx: where it works, its chat
-//          engine and its tasks' engine, what it does with new work), the folders it keeps to,
-//          its instructions, pinned skills and whether it is pinned. Create sends `bots.create`
-//          (a request id per submit, reused when the same submit is retried); edit sends only
-//          what changed with `bots.update` and the revision the sheet opened (Reload merges after
-//          a conflict); Remove asks first in SynBot's confirmation (synbotActions.ts). SynBot
-//          keeps its name, role, scope and look.
+// Purpose: The bot editor's host (HoloBot's bots/BotSheetHost.tsx), mounted on the SynBot page
+//          and in Settings → SynBot and opened with `useBotEditor`. A new bot is made in steps
+//          (NewBotDialog; a new bot made in SynBot's chat is drawn there instead, so the host
+//          stays out of the way); the coding team in one sheet that makes its missing bots at
+//          once (each from its template, on the engine chosen there; a request id per submit,
+//          reused when the same submit is retried). Edit opens the bot's details in place of its
+//          chat (`?info=1`, BotDetails.tsx) instead of a dialog.
 // Layer: SynBot editor UI
 // Exports: BotSheetHost
 
-import {
-  BOT_INSTRUCTIONS_MAX_LENGTH,
-  BOT_NAME_MAX_LENGTH,
-  BOT_PINNED_SKILLS_MAX,
-  BOT_ROLE_MAX_LENGTH,
-  type Bot,
-} from "@synara/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Bot } from "@synara/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { resolveSaveAttemptRequestId } from "~/components/chat/group/groupSettingsDialog.logic";
-import { buildSettingsSkillGroups } from "~/components/settings/skillsSettingsModel";
-import { Switch } from "~/components/ui/switch";
 import { useTranslation } from "~/i18n";
 import { readWorkspaceFrame } from "~/lib/hosts/workspaceFrame";
-import { skillsCatalogQueryOptions } from "~/lib/providerDiscoveryReactQuery";
 import { readNativeApi } from "~/nativeApi";
-import { useOpenBot } from "~/components/synbot/synbotNav";
-import { askToRemoveBot, useSynbotConfirm } from "~/synbot/synbotActions";
+import { botDetailsSearch } from "~/components/synbot/synbotNav";
 import { startSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
 
-import { BotFace } from "../BotFace";
 import { Dialog } from "../kit/Dialog";
-import { CapsuleButton, Field, TextField } from "../kit/controls";
+import { CapsuleButton } from "../kit/controls";
 import { BotMascot } from "../kit/Mascot";
-import { Menu, type MenuEntry } from "../kit/Menu";
 import { SynbotConfirmDialog } from "../SynbotConfirmDialog";
 import {
   BOT_EDITOR_CREW_TEMPLATE,
-  applyBotTemplate,
   availableBotTemplates,
-  blankBotEditorForm,
-  botCreateInput,
-  botEditorFormFromBot,
-  botEditorIssue,
-  botUpdateInput,
   crewCreateInputs,
-  findBotTemplate,
-  isBotConflictError,
   missingCrewTemplates,
-  rebaseBotEditorForm,
-  type BotEditorForm,
 } from "./botEditor.logic";
-import { useBotEditor, type BotEditorTarget } from "./botEditorStore";
-import { AutonomyField, BotFieldRows, EngineField, FoldersField, ProjectsField } from "./BotFields";
+import { useBotEditor } from "./botEditorStore";
+import { BotFieldRows, EngineField } from "./BotFields";
 import { BotTemplateChip } from "./BotTemplateChip";
-import { MascotPicker } from "./MascotPicker";
 import { NewBotDialog } from "./NewBotDialog";
 import { useBotDefaultEngine } from "./useBotDefaultEngine";
-import { useBotProjects } from "./useBotProjects";
 import "./bots.css";
-
-type SaveError =
-  | { readonly kind: "conflict" }
-  | { readonly kind: "message"; readonly text: string };
 
 /** Mount once (the SynBot page, Settings → SynBot); open it with `useBotEditor`. Inside a
  * workspace frame, where the app root's SynbotDesktopBridge is not mounted, it also shows
@@ -88,106 +57,67 @@ function BotSheetSwitch() {
   const close = useBotEditor((store) => store.close);
   const status = useSynbotStore((store) => store.status);
   const bots = useSynbotStore((store) => store.data.bots);
-  const bot =
-    target?.mode === "edit" ? (bots.find((entry) => entry.id === target.botId) ?? null) : null;
-  const botMissing = open && target?.mode === "edit" && status === "ready" && bot === null;
+  const navigate = useNavigate();
+  const editing = open && target?.mode === "edit" ? target.botId : null;
+  const editBot = editing ? (bots.find((entry) => entry.id === editing) ?? null) : null;
+  const editMissing = editing !== null && status === "ready" && editBot === null;
 
   useEffect(() => {
     startSynbotLiveSync();
   }, []);
-  // The bot was removed elsewhere while its sheet was open.
+  // Edit shows the bot's details in place of its chat; a bot removed meanwhile just closes.
   useEffect(() => {
-    if (botMissing && !useBotEditor.getState().busy) close();
-  }, [botMissing, close]);
+    if (editBot) {
+      close();
+      void navigate({ to: "/synbot", search: botDetailsSearch(editBot) });
+    } else if (editMissing) {
+      close();
+    }
+  }, [close, editBot, editMissing, navigate]);
 
-  if (!open || !target || (target.mode === "edit" && !bot)) return null;
-  // A new bot is made in steps; the coding team and every edit use the whole sheet.
-  if (
-    target.mode === "create" &&
-    target.template?.toLowerCase() !== BOT_EDITOR_CREW_TEMPLATE.toLowerCase()
-  ) {
-    return <NewBotDialog key={session} target={target} bots={bots} onClose={close} />;
+  if (!open || !target || target.mode === "edit") return null;
+  // A new bot made in SynBot's chat is drawn in the chat itself.
+  if ("inChat" in target && target.inChat === true) return null;
+  if (target.template?.toLowerCase() === BOT_EDITOR_CREW_TEMPLATE.toLowerCase()) {
+    return <CrewSheet key={session} bots={bots} onClose={close} />;
   }
-  return <BotSheet key={session} target={target} bot={bot} bots={bots} onClose={close} />;
+  return <NewBotDialog key={session} target={target} bots={bots} onClose={close} />;
 }
 
-function BotSheet({
-  target,
-  bot,
+/** The coding team: the missing crew members at once, on one engine. Picking a single template
+ * goes on in New bot's steps. */
+function CrewSheet({
   bots,
   onClose,
 }: {
-  readonly target: BotEditorTarget;
-  readonly bot: Bot | null;
   readonly bots: readonly Bot[];
   readonly onClose: () => void;
 }) {
   const { t, formatLocale } = useTranslation();
-  const openBot = useOpenBot();
   const defaultEngine = useBotDefaultEngine();
-  const projects = useBotProjects();
-  const creating = target.mode === "create";
-  const main = bot?.kind === "main";
-  const blankMascotIndex = bots.filter((entry) => entry.kind !== "main").length;
-  const crewMode =
-    creating && target.template?.toLowerCase() === BOT_EDITOR_CREW_TEMPLATE.toLowerCase();
-
-  const [opened] = useState<BotEditorForm>(() => {
-    if (bot) return botEditorFormFromBot(bot);
-    const blank = blankBotEditorForm({
-      modelSelection: defaultEngine,
-      mascotIndex: blankMascotIndex,
-    });
-    const template = findBotTemplate(target.mode === "create" ? target.template : null);
-    return template ? applyBotTemplate(blank, template) : blank;
-  });
-  const [form, setForm] = useState(opened);
-  const [openedWith, setOpenedWith] = useState(opened);
-  const [baseBot, setBaseBot] = useState(bot);
-  const [paths, setPaths] = useState(opened.paths.join(", "));
-  /** A new bot follows the default engine until one is picked. */
-  const [enginePicked, setEnginePicked] = useState(!creating);
+  /** The team follows the default engine until one is picked. */
+  const [picked, setPicked] = useState<typeof defaultEngine | null>(null);
+  const modelSelection = picked ?? defaultEngine;
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<SaveError | null>(null);
+  const [error, setError] = useState<string | null>(null);
   // The last failed create: a retry of the same payload reuses its request id.
   const failedAttemptRef = useRef<{ requestId: string; fingerprint: string } | null>(null);
-  // A removal is running in SynBot's confirmation.
-  const removing = useSynbotConfirm((store) => store.busy);
-  const busy = saving || removing;
   useEffect(() => {
-    useBotEditor.getState().setBusy(busy);
+    useBotEditor.getState().setBusy(saving);
     return () => useBotEditor.getState().setBusy(false);
-  }, [busy]);
+  }, [saving]);
 
-  const effective: BotEditorForm = {
-    ...(enginePicked ? form : { ...form, modelSelection: defaultEngine }),
-    paths: paths.split(","),
-  };
-  const update = (patch: Partial<BotEditorForm>) => {
-    setError(null);
-    setForm((current) => ({ ...current, ...patch }));
-  };
   const crew = missingCrewTemplates(bots);
-  const updateInput = !creating && baseBot ? botUpdateInput(baseBot, effective) : null;
-  const issue = crewMode ? null : botEditorIssue(effective);
-  const canSave = crewMode ? crew.length > 0 : issue === null && (creating || updateInput !== null);
+  const names = new Intl.ListFormat(formatLocale).format(crew.map((entry) => entry.name));
 
-  const catalogQuery = useQuery(skillsCatalogQueryOptions());
-  const skillGroups = useMemo(
-    () => buildSettingsSkillGroups(catalogQuery.data?.skills ?? []),
-    [catalogQuery.data?.skills],
-  );
-
-  const save = async (forCrew = crewMode) => {
-    if (busy || (!forCrew && !canSave) || (forCrew && crew.length === 0)) return;
+  const save = async () => {
+    if (saving || crew.length === 0) return;
     const api = readNativeApi();
     if (!api) {
-      setError({ kind: "message", text: t("synbotEditor:unavailable") });
+      setError(t("synbotEditor:unavailable"));
       return;
     }
-    const fingerprint = forCrew
-      ? JSON.stringify({ crew: true, modelSelection: effective.modelSelection })
-      : JSON.stringify(effective);
+    const fingerprint = JSON.stringify({ crew: true, modelSelection });
     const requestId = resolveSaveAttemptRequestId({
       failed: failedAttemptRef.current,
       fingerprint,
@@ -196,131 +126,37 @@ function BotSheet({
     setError(null);
     try {
       const store = useSynbotStore.getState();
-      if (forCrew) {
-        for (const input of crewCreateInputs({
-          bots,
-          modelSelection: effective.modelSelection,
-          requestId,
-        })) {
-          store.applyEvent({ type: "bot-upserted", bot: await api.bots.create(input) });
-        }
-      } else if (creating) {
-        const created = await api.bots.create(botCreateInput(effective, requestId));
-        store.applyEvent({ type: "bot-upserted", bot: created });
-        openBot(created);
-      } else if (updateInput) {
-        store.applyEvent({ type: "bot-upserted", bot: await api.bots.update(updateInput) });
+      for (const input of crewCreateInputs({ bots, modelSelection, requestId })) {
+        store.applyEvent({ type: "bot-upserted", bot: await api.bots.create(input) });
       }
       failedAttemptRef.current = null;
       setSaving(false);
       onClose();
     } catch (cause) {
       failedAttemptRef.current = { requestId, fingerprint };
-      const text = describeErrorMessage(cause, String(cause));
-      setError(isBotConflictError(text) ? { kind: "conflict" } : { kind: "message", text });
+      setError(describeErrorMessage(cause, String(cause)));
       setSaving(false);
     }
   };
 
-  // "Reload and retry": the user's edits onto the bot as it is now.
-  const reload = () => {
-    if (!bot) return;
-    const latest = botEditorFormFromBot(bot);
-    const merged = rebaseBotEditorForm({ ...form, paths: paths.split(",") }, openedWith, latest);
-    setForm(merged);
-    setPaths(
-      merged.paths
-        .map((path) => path.trim())
-        .filter(Boolean)
-        .join(", "),
-    );
-    setOpenedWith(latest);
-    setBaseBot(bot);
-    setError(null);
-  };
-
-  // Once removed, the bot leaves the store and the host closes its sheet (botMissing).
-  const remove = () => {
-    if (baseBot && !busy) askToRemoveBot(baseBot);
-  };
-
-  const engineField = (
-    <EngineField
-      label={t("synbotEditor:engine")}
-      selection={effective.modelSelection}
-      onChange={(modelSelection) => {
-        setEnginePicked(true);
-        update({ modelSelection });
-      }}
-    />
-  );
-  const pinnedPaths = new Set(effective.pinnedSkills.map((skill) => skill.path));
-  const skillItems: MenuEntry[] =
-    skillGroups.length === 0
-      ? [
-          {
-            id: "none",
-            label: catalogQuery.isLoading
-              ? t("synbotEditor:skillsLoading")
-              : catalogQuery.isError
-                ? t("synbotEditor:skillsFailed")
-                : t("synbotEditor:noSkills"),
-            disabled: true,
-            onSelect: () => undefined,
-          },
-        ]
-      : skillGroups.map((group) => {
-          const path = group.primarySkill.path;
-          const checked = pinnedPaths.has(path);
-          return {
-            id: path,
-            label: group.displayName,
-            checked,
-            keepOpen: true,
-            disabled: !checked && effective.pinnedSkills.length >= BOT_PINNED_SKILLS_MAX,
-            onSelect: () =>
-              update({
-                pinnedSkills: checked
-                  ? effective.pinnedSkills.filter((skill) => skill.path !== path)
-                  : [...effective.pinnedSkills, { name: group.primarySkill.name, path }],
-              }),
-          };
-        });
-  const templates = availableBotTemplates(bots);
-
-  const title = crewMode
-    ? t("synbotEditor:crewTitle")
-    : creating
-      ? t("synbotEditor:newTitle")
-      : (baseBot?.name ?? t("synbotEditor:editTitle"));
-
   const footer = (
     <div className="bot-sheet__footer">
-      {!creating && !main ? (
-        <CapsuleButton kind="danger" compact disabled={busy} onClick={remove}>
-          {t("synbotEditor:remove")}
-        </CapsuleButton>
-      ) : null}
       {error ? (
         <span className="bot-sheet__error" role="alert">
-          {error.kind === "conflict" ? t("synbotEditor:conflict") : error.text}
-          {error.kind === "conflict" && bot ? (
-            <CapsuleButton kind="normal" small onClick={reload}>
-              {t("synbotEditor:reload")}
-            </CapsuleButton>
-          ) : null}
+          {error}
         </span>
       ) : null}
       <span className="bot-sheet__spacer" />
-      <CapsuleButton kind="ghost" compact disabled={busy} onClick={onClose}>
+      <CapsuleButton kind="ghost" compact disabled={saving} onClick={onClose}>
         {t("common:form_cancel")}
       </CapsuleButton>
-      <CapsuleButton kind="primary" compact disabled={busy || !canSave} onClick={() => void save()}>
-        {crewMode
-          ? t("synbotEditor:createCrew", { count: crew.length })
-          : creating
-            ? t("synbotEditor:create")
-            : t("synbotEditor:save")}
+      <CapsuleButton
+        kind="primary"
+        compact
+        disabled={saving || crew.length === 0}
+        onClick={() => void save()}
+      >
+        {t("synbotEditor:createCrew", { count: crew.length })}
       </CapsuleButton>
     </div>
   );
@@ -328,192 +164,49 @@ function BotSheet({
   return (
     <Dialog
       open
-      onClose={() => !busy && onClose()}
-      closable={!busy}
-      title={title}
+      onClose={() => !saving && onClose()}
+      closable={!saving}
+      title={t("synbotEditor:crewTitle")}
       wide
       footer={footer}
     >
       <div className="bot-sheet">
-        {creating ? (
-          <div
-            className="bot-sheet__templates"
-            role="group"
-            aria-label={t("synbotEditor:startFrom")}
-          >
-            <span className="bot-sheet__label">{t("synbotEditor:startFrom")}</span>
-            {templates.map((template) => (
-              <BotTemplateChip
-                key={template.name}
-                template={template}
-                chosen={!crewMode && form.name === template.name}
-                size="small"
-                onPick={() => {
-                  if (crewMode) useBotEditor.getState().openCreate({ template: template.name });
-                  else update(applyBotTemplate(form, template));
-                }}
-              />
-            ))}
-            {crew.length > 1 && !crewMode ? (
-              <CapsuleButton
-                kind="ghost"
-                small
-                title={t("synbotEditor:crewDescription", {
-                  names: new Intl.ListFormat(formatLocale).format(crew.map((entry) => entry.name)),
-                })}
-                disabled={busy}
-                onClick={() => void save(true)}
-              >
-                {t("synbotEditor:crewButton", { count: crew.length })}
-              </CapsuleButton>
-            ) : null}
-          </div>
-        ) : null}
-        {crewMode ? (
-          <>
-            <p className="bot-sheet__hint">
-              {crew.length === 0
-                ? t("synbotEditor:crewComplete")
-                : t("synbotEditor:crewDescription", {
-                    names: new Intl.ListFormat(formatLocale).format(
-                      crew.map((entry) => entry.name),
-                    ),
-                  })}
-            </p>
-            <ul className="bot-sheet__crew">
-              {crew.map((template) => (
-                <li key={template.name} className="bot-sheet__crew-row">
-                  <BotMascot
-                    shape={template.mascot.shape}
-                    color={template.mascot.color}
-                    size={28}
-                  />
-                  <span className="bot-sheet__crew-text">
-                    <span className="bot-sheet__crew-name">{template.name}</span>
-                    <span className="bot-sheet__hint">{template.role}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <BotFieldRows>{engineField}</BotFieldRows>
-            <p className="bot-sheet__hint">{t("synbotEditor:modelHint")}</p>
-          </>
-        ) : (
-          <>
-            <div className="bot-sheet__look">
-              {main && bot ? (
-                <BotFace bot={bot} size={56} mood="idle" />
-              ) : (
-                <BotMascot
-                  shape={effective.mascot.shape}
-                  color={effective.mascot.color}
-                  size={56}
-                />
-              )}
-              {main ? (
-                <p className="bot-sheet__hint">{t("synbotEditor:mainDescription")}</p>
-              ) : (
-                <MascotPicker mascot={effective.mascot} onChange={(mascot) => update({ mascot })} />
-              )}
-            </div>
-            <div className="bot-sheet__pair">
-              <Field title={t("synbotEditor:name")}>
-                <TextField
-                  value={effective.name}
-                  onChange={(name) => update({ name })}
-                  placeholder={t("synbotEditor:namePlaceholder")}
-                  disabled={main}
-                  maxLength={BOT_NAME_MAX_LENGTH}
-                  aria-label={t("synbotEditor:name")}
-                />
-              </Field>
-              <Field title={t("synbotEditor:role")}>
-                <TextField
-                  value={effective.role}
-                  onChange={(role) => update({ role })}
-                  placeholder={t("synbotEditor:rolePlaceholder")}
-                  disabled={main}
-                  maxLength={BOT_ROLE_MAX_LENGTH}
-                  aria-label={t("synbotEditor:role")}
-                />
-              </Field>
-            </div>
-            <BotFieldRows>
-              {main ? null : (
-                <ProjectsField form={effective} projects={projects} onChange={update} />
-              )}
-              {engineField}
-              <EngineField
-                label={t("synbotEditor:taskEngine")}
-                selection={effective.taskModelSelection ?? effective.modelSelection}
-                onChange={(taskModelSelection) => update({ taskModelSelection })}
-                sameAs={{
-                  checked: effective.taskModelSelection === null,
-                  label: t("synbotEditor:sameTaskEngine"),
-                  onSelect: () => update({ taskModelSelection: null }),
-                }}
-              />
-              <AutonomyField
-                value={effective.autonomy}
-                onChange={(autonomy) => update({ autonomy })}
-              />
-            </BotFieldRows>
-            <p className="bot-sheet__hint">
-              {main ? t("synbotEditor:mainScope") : t("synbotEditor:startHint")}
-            </p>
-            {!main ? (
-              <FoldersField
-                value={paths}
-                onChange={(next) => {
-                  setError(null);
-                  setPaths(next);
-                }}
-              />
-            ) : null}
-            <Field
-              title={t("synbotEditor:instructions")}
-              hint={t("synbotEditor:instructionsHelper")}
-            >
-              <textarea
-                className="bot-sheet__instructions"
-                value={effective.instructions}
-                maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
-                rows={5}
-                placeholder={t("synbotEditor:instructionsPlaceholder")}
-                aria-label={t("synbotEditor:instructions")}
-                onChange={(event) => update({ instructions: event.target.value })}
-              />
-            </Field>
-            <div className="bot-sheet__pair">
-              <Field title={t("synbotEditor:skills")} hint={t("synbotEditor:skillsDescription")}>
-                <Menu
-                  label={t("synbotEditor:chooseSkills")}
-                  items={skillItems}
-                  place="below-start"
-                  trigger={
-                    <CapsuleButton kind="normal" compact className="bot-sheet__engine">
-                      {effective.pinnedSkills.length > 0
-                        ? effective.pinnedSkills.map((skill) => skill.name).join(", ")
-                        : t("synbotEditor:chooseSkills")}
-                    </CapsuleButton>
-                  }
-                />
-              </Field>
-              {!main ? (
-                <Field title={t("synbotEditor:pinned")} hint={t("synbotEditor:pinnedDescription")}>
-                  <Switch
-                    checked={effective.pinned}
-                    aria-label={t("synbotEditor:pinned")}
-                    onCheckedChange={(pinned) => update({ pinned })}
-                  />
-                </Field>
-              ) : null}
-            </div>
-            {issue === "projects-required" ? (
-              <p className="bot-sheet__error">{t("synbotEditor:projectsRequired")}</p>
-            ) : null}
-          </>
-        )}
+        <div className="bot-sheet__templates" role="group" aria-label={t("synbotEditor:startFrom")}>
+          <span className="bot-sheet__label">{t("synbotEditor:startFrom")}</span>
+          {availableBotTemplates(bots).map((template) => (
+            <BotTemplateChip
+              key={template.name}
+              template={template}
+              chosen={false}
+              size="small"
+              onPick={() => useBotEditor.getState().openCreate({ template: template.name })}
+            />
+          ))}
+        </div>
+        <p className="bot-sheet__hint">
+          {crew.length === 0
+            ? t("synbotEditor:crewComplete")
+            : t("synbotEditor:crewDescription", { names })}
+        </p>
+        <ul className="bot-sheet__crew">
+          {crew.map((template) => (
+            <li key={template.name} className="bot-sheet__crew-row">
+              <BotMascot shape={template.mascot.shape} color={template.mascot.color} size={28} />
+              <span className="bot-sheet__crew-text">
+                <span className="bot-sheet__crew-name">{template.name}</span>
+                <span className="bot-sheet__hint">{template.role}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <BotFieldRows>
+          <EngineField
+            label={t("synbotEditor:engine")}
+            selection={modelSelection}
+            onChange={setPicked}
+          />
+        </BotFieldRows>
+        <p className="bot-sheet__hint">{t("synbotEditor:modelHint")}</p>
       </div>
     </Dialog>
   );

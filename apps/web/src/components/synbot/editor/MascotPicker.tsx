@@ -1,7 +1,8 @@
 // FILE: MascotPicker.tsx
 // Purpose: A bot's look: one row of outfits in the chosen color, one row of colors. Shared by the
-//          bot sheet (edit) and the New bot steps. Each row is a radio group: Tab reaches the
-//          chosen one, the arrow keys move the choice (Synara's useRadioGroupKeyboardNav).
+//          bot sheet (edit), the New bot steps and the New bot card in SynBot's chat, whose
+//          outfit row folds to a few faces and "+N" (`fold`). Each row is a radio group: Tab
+//          reaches the chosen one, the arrow keys move the choice (useRadioGroupKeyboardNav).
 // Layer: SynBot editor UI
 // Exports: MascotPicker
 
@@ -12,10 +13,13 @@ import {
   type BotMascotShape,
 } from "@synara/contracts";
 
+import { useState } from "react";
+
 import { useRadioGroupKeyboardNav } from "~/hooks/useRadioGroupKeyboardNav";
 import { useTranslation } from "~/i18n";
 
 import { BotMascot as MascotGlyph } from "../kit/Mascot";
+import { foldedOutfits } from "./newBot.logic";
 
 /** Every outfit a bot may take: all but SynBot's reserved captain. */
 const PICKER_OUTFITS = BOT_MASCOT_SHAPES.filter((shape) => shape !== "synara");
@@ -30,13 +34,23 @@ function tabStop<T extends string>(values: readonly T[], value: T, item: T, tabI
 export function MascotPicker({
   mascot,
   onChange,
+  fold,
 }: {
   readonly mascot: BotMascot;
   readonly onChange: (mascot: BotMascot) => void;
+  /** Show this many outfits and "+N" for the rest, until "+N" unfolds the row. */
+  readonly fold?: number | undefined;
 }) {
   const { t } = useTranslation();
+  const [unfolded, setUnfolded] = useState(false);
+  const { shown: outfits, hidden } = foldedOutfits(
+    PICKER_OUTFITS,
+    mascot.shape,
+    fold ?? PICKER_OUTFITS.length,
+    unfolded,
+  );
   const shapeItem = useRadioGroupKeyboardNav<BotMascotShape>({
-    values: PICKER_OUTFITS,
+    values: outfits,
     value: mascot.shape,
     onValueChange: (shape) => onChange({ ...mascot, shape }),
   });
@@ -48,7 +62,7 @@ export function MascotPicker({
   return (
     <div className="bot-sheet__pickers">
       <div className="bot-sheet__row" role="radiogroup" aria-label={t("synbotEditor:shape")}>
-        {PICKER_OUTFITS.map((shape) => {
+        {outfits.map((shape) => {
           const item = shapeItem(shape);
           return (
             <button
@@ -60,7 +74,7 @@ export function MascotPicker({
               title={t(`synbotEditor:shape_${shape}`)}
               className="bot-sheet__swatch"
               ref={item.ref}
-              tabIndex={tabStop(PICKER_OUTFITS, mascot.shape, shape, item.tabIndex)}
+              tabIndex={tabStop(outfits, mascot.shape, shape, item.tabIndex)}
               onKeyDown={item.onKeyDown}
               onClick={() => onChange({ ...mascot, shape })}
             >
@@ -68,6 +82,17 @@ export function MascotPicker({
             </button>
           );
         })}
+        {hidden > 0 ? (
+          <button
+            type="button"
+            className="bot-sheet__more"
+            aria-label={t("synbotEditor:moreOutfits", { count: hidden })}
+            title={t("synbotEditor:moreOutfits", { count: hidden })}
+            onClick={() => setUnfolded(true)}
+          >
+            +{hidden}
+          </button>
+        ) : null}
       </div>
       <div className="bot-sheet__row" role="radiogroup" aria-label={t("synbotEditor:color")}>
         {BOT_MASCOT_COLORS.map((color, index) => {

@@ -1,7 +1,8 @@
 // FILE: useBotThread.ts
 // Purpose: What a bot's thread on the SynBot page reads from Synara: the thread (its detail
 //          subscribed while it shows), its rows (botThread.logic.ts over Synara's timeline
-//          entries and the bot's Hub tasks), whether the bot is answering and what it is doing.
+//          entries and the bot's Hub tasks, its hand-offs joined by request), whether the bot is
+//          answering, what it is doing and since when.
 //          An automation check-in runs quietly: its SILENT reply never shows, so no typing row.
 //          Sending, stopping and the queue are Synara's composer's (ChatView).
 // Layer: SynBot thread hooks
@@ -18,6 +19,7 @@ import {
   checkinTurnRunning,
   latestWorkStep,
   replyStreaming,
+  workingAfterReply,
   type BotThreadRow,
 } from "~/synbot/botThread.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
@@ -65,6 +67,8 @@ export function useBotThread(bot: Bot) {
         entries,
         tasks,
         briefOf: (id) => delegations.find((delegation) => delegation.id === id)?.brief ?? null,
+        requestOf: (id) =>
+          delegations.find((delegation) => delegation.id === id)?.requestId ?? null,
       }),
     [delegations, entries, tasks],
   );
@@ -73,8 +77,14 @@ export function useBotThread(bot: Bot) {
   const running = phase === "running" || phase === "connecting";
   const checkin = running && checkinTurnRunning(thread?.messages ?? [], activeTurnId);
   const step = running && !checkin ? latestWorkStep(entries, activeTurnId) : null;
-  const answering = running && !checkin && !replyStreaming(rows);
-  return { thread, threadId, rows, tasks, running, answering, step };
+  // Dots while it answers, also under words it already said when it went on working after them.
+  const answering =
+    running && !checkin && (!replyStreaming(rows) || workingAfterReply(entries, activeTurnId));
+  // When the running turn began, for the typing row's "· 20s".
+  const latestTurn = thread?.latestTurn ?? null;
+  const turnStartedAt =
+    running && latestTurn && latestTurn.turnId === activeTurnId ? latestTurn.startedAt : null;
+  return { thread, threadId, rows, tasks, running, answering, step, turnStartedAt };
 }
 
 export type BotThread = ReturnType<typeof useBotThread>;

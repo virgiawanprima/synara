@@ -1,13 +1,15 @@
 // FILE: MessageList.tsx
 // Purpose: The bot thread's rows in its transcript (HoloBot's thread/MessageList.tsx,
-//          MessageRow.tsx and Typing.tsx): date separators, the user's bubble on the right in
-//          the bot's color (gray in SynBot's own thread) with its images (they open in the
-//          chat's image viewer), the bot's gray bubbles on the left (no face or name: it is the
-//          bot you are talking to; Copy shows on hover), SynBot cards, task cards, hand-offs as
-//          baton cards (their Start / Not now on the baton), worker notices as in Synara's own
-//          transcript, failed turns with Continue; at the end the pending approval and question
-//          cards (ChatView's own pending interactions), then the typing row (three dots and what
-//          the bot is doing) while it answers. The thread's error shows under the top strip
+//          MessageRow.tsx and Typing.tsx), a chat like iMessage: date separators, the user's
+//          ink bubble on the right with its images (they open in the chat's image viewer), the
+//          bot's gray bubbles on the left with its face at the bottom of each run (Copy shows
+//          on hover), SynBot cards, task cards, a request's hand-offs as one plan card, a
+//          received hand-off as its brief card (its Start / Not now on it, the asking bot's face
+//          beside it), worker notices as in Synara's own transcript, failed turns with
+//          Continue; at the end "Waiting for you · approve below" while an approval waits
+//          (ChatView docks it on the composer), the question card, the typing row (three dots,
+//          what the bot is doing and for how long) while it answers, and the presence line while
+//          other bots work on this bot's hand-offs. The thread's error shows under the top strip
 //          (`bannerTarget`). Until the thread's history has loaded, an empty thread shows the
 //          loading state, not the first-use intro. ChatView draws this in its transcript's
 //          place, under Synara's own composer.
@@ -15,22 +17,25 @@
 // Exports: MessageList
 
 import type { Bot, TurnId } from "@synara/contracts";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useAppSettings } from "~/appSettings";
 import { useTranslation } from "~/i18n";
 import { getAppTypographyScale } from "~/lib/appTypography";
-import type { BotThreadRow } from "~/synbot/botThread.logic";
+import { runEnds, type BotThreadRow } from "~/synbot/botThread.logic";
+import { useSynbotStore } from "~/synbot/synbotStore";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import type { ChatAttachment, ChatMessage } from "~/types";
 
 import { BotFace } from "../BotFace";
+import { NewBotInChat } from "../editor/NewBotInChat";
 import { Text } from "../kit/controls";
 import { useOpenTask } from "../synbotNav";
 import { ChatText } from "./ChatText";
-import { ApprovalCard, QuestionCard } from "./PendingCards";
+import { QuestionCard } from "./PendingCards";
 import type { BatonStart } from "./BatonCard";
+import { PlanCard, PresenceLine } from "./PlanCard";
 import { MessageFromRow, SynbotCard, delegationStartCard, isLineCard } from "./SynbotCards";
 import { TaskCard } from "./TaskCard";
 import { Transcript, type TranscriptEdges } from "./Transcript";
@@ -40,6 +45,7 @@ import {
   buildExpandedImagePreview,
   type ExpandedImagePreview,
 } from "../../chat/ExpandedImagePreview";
+import { LiveElapsedTimer } from "../../chat/LiveElapsedTimer";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
 import { ThreadDetailHydrationState } from "../../chat/ThreadDetailHydrationState";
 import { ThreadErrorBanner } from "../../chat/ThreadErrorBanner";
@@ -56,29 +62,23 @@ function imagesOf(message: ChatMessage): readonly ImageAttachment[] {
   );
 }
 
-/** The user's words: a bubble of the bot's color, gray in SynBot's thread; images above it,
- * each opening the chat's image viewer. */
+/** The user's words: the app's ink bubble; images above it, each opening the chat's image
+ * viewer. */
 function UserBubble({
   message,
-  tint,
   onExpandImage,
 }: {
   readonly message: ChatMessage;
-  readonly tint: string | null;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
 }) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const [expanded, setExpanded] = useState(false);
   const images = imagesOf(message);
-  const style = tint ? ({ ["--bubble-tint" as string]: tint } as CSSProperties) : undefined;
   // thread.css sets the bubble's text at --hb-text-chat (chat size + 1px) on a 1.43 leading.
   const lineHeightPx = (getAppTypographyScale(settings.chatFontSizePx).chatPx + 1) * 1.43;
   const bubble = message.text.trim() ? (
-    <div
-      className={tint ? "bubble bubble--user bubble--tinted" : "bubble bubble--user"}
-      style={style}
-    >
+    <div className="bubble bubble--user">
       {/* A long message folds to twelve lines with Show more, as in every Synara chat. */}
       <UserMessageCollapsibleText
         text={message.text}
@@ -124,26 +124,39 @@ interface Recovery {
   readonly onChangeModel: () => void;
 }
 
+/** The face at the bottom of a run of rows from one speaker, as in a message group. */
+function RowFace({ bot, working }: { readonly bot: Bot | null; readonly working?: boolean }) {
+  return (
+    <span className="row__face" aria-hidden>
+      <BotFace bot={bot} size={28} mood={working ? "working" : "idle"} still={!working} />
+    </span>
+  );
+}
+
 const Row = memo(function Row({
   row,
   bot,
   thread,
-  tint,
   start,
   recovery,
+  hasFace,
+  faceBot,
   onExpandImage,
 }: {
   readonly row: BotThreadRow;
   readonly bot: Bot;
   readonly thread: BotThread["threadId"];
-  readonly tint: string | null;
   readonly start: BatonStart | null;
   readonly recovery: Recovery;
+  /** This row ends its speaker's run: the speaker's face sits beside it. */
+  readonly hasFace: boolean;
+  readonly faceBot: Bot | null;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
 }) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const openTask = useOpenTask();
+  const face = hasFace ? <RowFace bot={faceBot} /> : null;
   switch (row.kind) {
     case "separator":
       return (
@@ -158,6 +171,7 @@ const Row = memo(function Row({
       // pane here), its outcome, and Retry / Stop / Open when it needs you.
       return (
         <div className="row row--group row--bot">
+          {face}
           <div className="bubble bubble--bot worker-note">
             <WorkerMonitorNoticePill entry={row.entry} notice={notice} onOpenThread={openTask} />
           </div>
@@ -203,6 +217,7 @@ const Row = memo(function Row({
           brief={row.brief}
           createdAt={row.at}
           start={start}
+          face={face}
         />
       );
     case "card":
@@ -210,14 +225,25 @@ const Row = memo(function Row({
         <SynbotCard entryId={row.entryId} notice={row.notice} threadId={thread} />
       ) : (
         <div className="row row--group row--bot">
+          {face}
           <div className="bot bot--card">
             <SynbotCard entryId={row.entryId} notice={row.notice} threadId={thread} />
+          </div>
+        </div>
+      );
+    case "plan":
+      return (
+        <div className="row row--group row--bot">
+          {face}
+          <div className="bot bot--card">
+            <PlanCard items={row.items} />
           </div>
         </div>
       );
     case "task":
       return (
         <div className="row row--group row--bot">
+          {face}
           <TaskCard task={row.task} bot={bot} />
         </div>
       );
@@ -226,13 +252,14 @@ const Row = memo(function Row({
       if (row.message.role === "user") {
         return (
           <div className={`${spacing} row--user`} data-message={row.message.id}>
-            <UserBubble message={row.message} tint={tint} onExpandImage={onExpandImage} />
+            <UserBubble message={row.message} onExpandImage={onExpandImage} />
           </div>
         );
       }
       const settled = !row.message.streaming && row.message.text.trim().length > 0;
       return (
         <div className={`${spacing} row--bot`} data-message={row.message.id}>
+          {face}
           <div className="bot bot--reply">
             <div className="bubble bubble--bot">
               <ChatText
@@ -253,24 +280,59 @@ const Row = memo(function Row({
   }
 });
 
-/** While the bot answers: a bubble of three dots and, under it, its face at work and what it
- * is doing ("Thinking" until the first step). */
-function Typing({ bot, step }: { readonly bot: Bot; readonly step: string | null }) {
+/** While the bot answers: a bubble of three dots and, under it, what it is doing ("Thinking"
+ * until the first step) and for how long; its face at work beside them. */
+function Typing({
+  bot,
+  step,
+  since,
+  group,
+}: {
+  readonly bot: Bot;
+  readonly step: string | null;
+  readonly since: string | null;
+  /** It starts a run (more space above) rather than joining the bot's rows above it. */
+  readonly group: boolean;
+}) {
   const { t } = useTranslation();
   const doing = step ?? t("synbot:thinking");
   return (
-    <div className="row row--group row--bot typing" role="status" aria-label={doing}>
+    <div
+      className={group ? "row row--group row--bot typing" : "row row--bot typing"}
+      role="status"
+      aria-label={doing}
+    >
+      <RowFace bot={bot} working />
       <div className="typing__body">
         <div className="typing__bubble" aria-hidden>
           <span className="typing__dot" />
           <span className="typing__dot" />
           <span className="typing__dot" />
         </div>
-        <p className="typing__step">
-          <BotFace bot={bot} size={14} mood="working" />
+        <p className="typing__step" aria-hidden>
           <span className="typing__doing">{doing}</span>
+          {since ? (
+            <span className="typing__since">
+              {"· "}
+              <LiveElapsedTimer startedAt={since} />
+            </span>
+          ) : null}
         </p>
       </div>
+    </div>
+  );
+}
+
+/** Under the bot's last message while an approval waits: it is docked on the composer. */
+function WaitingNote({ bot, face }: { readonly bot: Bot; readonly face: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div className="row row--bot wait-note">
+      {face ? <RowFace bot={bot} /> : null}
+      <p className="wait-note__text">
+        {t("synbot:waitingApproval")}
+        <span aria-hidden> ↓</span>
+      </p>
     </div>
   );
 }
@@ -311,6 +373,29 @@ function threadShape(rows: readonly BotThreadRow[], threadId: BotThread["threadI
   return { starts, mergedCardKeys };
 }
 
+/** Who a row speaks for, so a run's last row gets the face: the bot itself, the bot that sent
+ * a received hand-off (`from:<delegation>`), or no one (separators, centered lines, the user). */
+function speakerOf(row: BotThreadRow): string | null {
+  switch (row.kind) {
+    case "separator":
+    case "failure":
+      return null;
+    case "message":
+      return row.message.role === "user" ? null : "self";
+    case "from":
+      return `from:${row.delegationId}`;
+    case "card": {
+      if (isLineCard(row.notice)) return null;
+      const start = delegationStartCard(row.notice);
+      return start?.delegationId ? `from:${start.delegationId}` : "self";
+    }
+    case "plan":
+    case "task":
+    case "system":
+      return "self";
+  }
+}
+
 /** The user's newest message (not a bot's delegation): a new one is a send. */
 function newestUserMessageId(rows: readonly BotThreadRow[]): string | null {
   for (let index = rows.length - 1; index >= 0; index -= 1) {
@@ -333,12 +418,40 @@ export function MessageList({
   readonly bannerTarget: HTMLElement | null;
   readonly onEdges: (edges: TranscriptEdges) => void;
 }) {
-  const { rows, answering, step, threadId } = useBotThread(bot);
-  // The user's bubbles take the bot's color; SynBot's own thread keeps the app's gray.
-  const tint = bot.kind === "main" ? null : bot.mascot.color;
+  const { rows, answering, step, threadId, turnStartedAt } = useBotThread(bot);
+  // Answered in Synara's own panel docked on the composer (ChatView's dockPendingApprovals).
   const approval = slot.pendingApprovals[0] ?? null;
   const asking = slot.pendingUserInput.input !== null;
+  const typing = answering && approval === null && !asking;
   const { starts, mergedCardKeys } = useMemo(() => threadShape(rows, threadId), [rows, threadId]);
+  const shown = useMemo(
+    () => rows.filter((row) => !mergedCardKeys.has(row.key)),
+    [mergedCardKeys, rows],
+  );
+  // Each run of rows from one speaker ends on its face; the rows drawn after them (the
+  // waiting note, the question, the typing row) are the bot's own and continue its run.
+  const delegations = useSynbotStore((store) => store.data.delegations);
+  const bots = useSynbotStore((store) => store.data.bots);
+  // At most two follow the rows: the waiting note and the question, or the typing row alone.
+  const tailKey = Number(approval !== null) + Number(asking) + Number(typing);
+  const faces = useMemo(() => {
+    const speakers = shown.map(speakerOf);
+    const ends = runEnds([...speakers, ...Array.from({ length: tailKey }, () => "self")]);
+    const faceOf = (speaker: string | null): Bot | null => {
+      if (speaker === null || speaker === "self") return bot;
+      const id = speaker.slice("from:".length);
+      const fromBotId = delegations.find((delegation) => delegation.id === id)?.fromBotId;
+      return bots.find((entry) => entry.id === fromBotId) ?? null;
+    };
+    return {
+      rows: shown.map((_, index) => ({
+        has: ends[index] ?? false,
+        bot: ends[index] ? faceOf(speakers[index] ?? null) : null,
+      })),
+      /** The bot's last row before the tail continues its run (so no face of its own). */
+      tailJoins: speakers.at(-1) === "self",
+    };
+  }, [bot, bots, delegations, shown, tailKey]);
   const { recoverableTurnId, turnRecoveryDisabled, onContinueFailedTurn, onChangeRecoveryModel } =
     slot;
   const recovery = useMemo<Recovery>(
@@ -391,42 +504,37 @@ export function MessageList({
             </div>
           )
         ) : null}
-        {rows.map((row) => {
-          if (mergedCardKeys.has(row.key)) return null;
+        {shown.map((row, index) => {
           const start = row.kind === "from" ? (starts.get(row.delegationId) ?? null) : null;
+          const face = faces.rows[index];
           return (
             <Row
               key={row.key}
               row={row}
               bot={bot}
               thread={threadId}
-              tint={tint}
               start={start}
               recovery={recovery}
+              hasFace={face?.has ?? false}
+              faceBot={face?.bot ?? null}
               onExpandImage={slot.onExpandImage}
             />
           );
         })}
-        {approval ? (
-          <div className="row row--group row--bot">
-            <div className="bot bot--card">
-              <ApprovalCard
-                key={approval.requestId}
-                approval={approval}
-                pendingCount={slot.pendingApprovals.length}
-                pending={slot}
-              />
-            </div>
-          </div>
-        ) : null}
+        {approval ? <WaitingNote bot={bot} face={!asking} /> : null}
         {asking ? (
           <div className="row row--group row--bot">
+            <RowFace bot={bot} />
             <div className="bot bot--card">
               <QuestionCard pending={slot.pendingUserInput} />
             </div>
           </div>
         ) : null}
-        {answering && approval === null && !asking ? <Typing bot={bot} step={step} /> : null}
+        {typing ? (
+          <Typing bot={bot} step={step} since={turnStartedAt} group={!faces.tailJoins} />
+        ) : null}
+        <PresenceLine threadId={threadId} />
+        <NewBotInChat bot={bot} />
       </Transcript>
     </>
   );
