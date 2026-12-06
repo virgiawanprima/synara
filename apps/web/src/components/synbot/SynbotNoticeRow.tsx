@@ -8,6 +8,7 @@
 
 import { BOT_DELEGATION_MESSAGE_PREFIX, type ThreadId } from "@synara/contracts";
 
+import { delegationBrief } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
 import type { WorkLogSynbotNotice } from "~/workLog";
 
@@ -38,9 +39,7 @@ export function SynbotNoticeRow({
 /** Replaces a delegation's long prompt in the target bot's chat with who asked and the brief. */
 export function SynbotMessageFromRow({ messageId }: { readonly messageId: string }) {
   const delegationId = messageId.slice(BOT_DELEGATION_MESSAGE_PREFIX.length);
-  const brief = useSynbotStore(
-    (store) => store.data.delegations.find((entry) => entry.id === delegationId)?.brief ?? null,
-  );
+  const brief = useSynbotStore((store) => delegationBrief(store.data.delegations, delegationId));
   if (brief === null) return null;
   return (
     <div className="hb synbot-notice">

@@ -18,6 +18,7 @@ import { describeErrorMessage } from "@synara/shared/errorMessages";
 
 import { useTranslation } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
+import { errorCodeOf } from "~/synbot/synbotStore";
 
 import { toastManager } from "../../ui/toast";
 import { AlertDialog } from "../kit/Dialog";
@@ -42,11 +43,7 @@ const messageOf = (error: unknown) => describeErrorMessage(error, String(error))
 
 /** The server's "no pull request yet" (bots.mergeProof fails with code `invalid`). */
 function isNoPullRequest(error: unknown): boolean {
-  const code =
-    error && typeof error === "object" && "code" in error && typeof error.code === "string"
-      ? error.code
-      : null;
-  return code === "invalid" || /no pull request/i.test(messageOf(error));
+  return errorCodeOf(error) === "invalid" || /no pull request/i.test(messageOf(error));
 }
 
 const MARK: Record<Check["tone"], { readonly shape: MarkShape; readonly tone: MarkTone }> = {

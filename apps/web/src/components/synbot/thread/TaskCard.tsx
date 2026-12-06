@@ -9,7 +9,7 @@
 // Layer: SynBot thread UI
 // Exports: TaskCard
 
-import type { Bot, HubWorkItem, HubWorkProgressStep, HubWorkState } from "@synara/contracts";
+import type { Bot, HubWorkItem, HubWorkProgressStep } from "@synara/contracts";
 import { ProjectId, ThreadId } from "@synara/contracts";
 import { useMemo } from "react";
 
@@ -17,6 +17,7 @@ import { useTranslation } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
 import { useStore } from "~/store";
 import { latestWorkEntry } from "~/synbot/botThread.logic";
+import { OPEN_TASK_STATES } from "~/synbot/synbotState.logic";
 import { deriveWorkLogEntries, type TimelineEntry } from "~/workLog";
 
 import { BotFace, taskMood } from "../BotFace";
@@ -28,8 +29,6 @@ import { CARD_FACE, CardHead, StatusChip, StatusMark, useTimeAgo } from "./CardP
 import { InlineText } from "./ChoiceParts";
 import { queueReasonKey, taskStateKey, taskTone } from "./stateWords";
 import { workEntryDisplayParts } from "../../chat/TimelineWorkEntryRow";
-
-const ACTIVE: ReadonlySet<HubWorkState> = new Set(["queued", "starting", "working", "waiting"]);
 
 /** Checklist lines a card shows before the finished ones fold into "N earlier steps done". */
 const MAX_STEPS = 6;
@@ -105,7 +104,7 @@ export function TaskCard({ task, bot }: { readonly task: HubWorkItem; readonly b
   const when = useTimeAgo(task.createdAt);
   // Nothing to stop and nothing to count: no foot, so a finished task is one compact card
   // whose head opens it (an arrow says so), not a head over an empty rule.
-  const hasFoot = ACTIVE.has(task.state) || meta.length > 0;
+  const hasFoot = OPEN_TASK_STATES.has(task.state) || meta.length > 0;
   const stop = () =>
     runStop(() => {
       const api = readNativeApi();
@@ -177,7 +176,7 @@ export function TaskCard({ task, bot }: { readonly task: HubWorkItem; readonly b
         <div className="task-card__foot">
           <p className="task-card__meta">{meta}</p>
           <div className="task-card__actions">
-            {ACTIVE.has(task.state) ? (
+            {OPEN_TASK_STATES.has(task.state) ? (
               <CapsuleButton kind="danger" small disabled={stopping} onClick={stop}>
                 {t("synbot:stop")}
               </CapsuleButton>

@@ -10,17 +10,9 @@
 // Exports: synbotPageSearch, synbotPageForThread, isBotOnScreen, botHasOpenWork,
 //          botsNewlyWaiting, botWaitReason, BotWaitReason
 
-import type { Bot, HubWorkState, ThreadId } from "@synara/contracts";
+import type { Bot, ThreadId } from "@synara/contracts";
 
-import type { SynbotData } from "./synbotState.logic";
-
-/** A task in one of these states is still the bot's work in progress. */
-const OPEN_TASK_STATES: ReadonlySet<HubWorkState> = new Set([
-  "queued",
-  "starting",
-  "working",
-  "waiting",
-]);
+import { OPEN_TASK_STATES, taskEntryForThread, type SynbotData } from "./synbotState.logic";
 
 /** The SynBot page's search for `bot`'s chat (SynBot's is the page without `?bot`). */
 export function synbotPageSearch(bot: Pick<Bot, "id" | "kind">): { readonly bot?: string } {
@@ -37,7 +29,7 @@ export function synbotPageForThread(
 ): { readonly bot?: string; readonly task?: string } | null {
   const bot = data.bots.find((candidate) => candidate.threadId === threadId);
   if (bot) return synbotPageSearch(bot);
-  const entry = data.tasks.find((candidate) => candidate.task.workerThreadId === threadId);
+  const entry = taskEntryForThread(data, threadId);
   const owner = entry ? data.bots.find((candidate) => candidate.id === entry.botId) : undefined;
   return owner ? { ...synbotPageSearch(owner), task: threadId } : null;
 }

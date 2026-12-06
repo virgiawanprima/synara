@@ -75,6 +75,7 @@ import {
 } from "~/lib/composerPrediction";
 import { executionNamespace, readExecutionContext } from "~/lib/hosts/executionContext";
 import { SINGLE_CHAT_PANE_SCOPE_ID } from "~/lib/chatPaneScope";
+import { flashMessageRow } from "~/lib/flashMessageRow";
 import { formatComposerMentionToken } from "~/lib/composerMentions";
 import {
   GIT_WORKING_TREE_DIFF_LIVE_REFETCH_INTERVAL_MS,
@@ -983,14 +984,7 @@ export default function ChatView({
     // A surface drawing its own rows (a bot chat) marks each with data-message: bring the
     // matching one into view and flash it.
     if (renderTranscript) {
-      const row = document.querySelector<HTMLElement>(
-        `[data-message="${CSS.escape(match.messageId)}"]`,
-      );
-      if (!row) return;
-      row.scrollIntoView({ block: "center", behavior: "smooth" });
-      row.classList.remove("row--flash");
-      void row.offsetWidth;
-      row.classList.add("row--flash");
+      flashMessageRow(match.messageId);
       return;
     }
     timelineControllerRef.current?.scrollToMessage(match.messageId, {

@@ -22,6 +22,7 @@ import {
   workingAfterReply,
   type BotThreadRow,
 } from "~/synbot/botThread.logic";
+import { delegationBrief } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
 import { retainThreadDetailSubscription } from "~/threadDetailSubscriptionRetention";
 import { deriveTimelineEntries, deriveWorkLogEntries } from "~/workLog";
@@ -66,7 +67,7 @@ export function useBotThread(bot: Bot) {
       buildBotThreadRows({
         entries,
         tasks,
-        briefOf: (id) => delegations.find((delegation) => delegation.id === id)?.brief ?? null,
+        briefOf: (id) => delegationBrief(delegations, id),
       }),
     [delegations, entries, tasks],
   );

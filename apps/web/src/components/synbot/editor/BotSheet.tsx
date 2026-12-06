@@ -32,7 +32,7 @@ import { skillsCatalogQueryOptions } from "~/lib/providerDiscoveryReactQuery";
 import { readNativeApi } from "~/nativeApi";
 import { useOpenBot } from "~/components/synbot/synbotNav";
 import { askToRemoveBot, useSynbotConfirm } from "~/synbot/synbotActions";
-import { startSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
+import { useSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
 
 import { BotFace } from "../BotFace";
 import { Dialog } from "../kit/Dialog";
@@ -94,9 +94,7 @@ function BotSheetSwitch() {
     target?.mode === "edit" ? (bots.find((entry) => entry.id === target.botId) ?? null) : null;
   const botMissing = open && target?.mode === "edit" && status === "ready" && bot === null;
 
-  useEffect(() => {
-    startSynbotLiveSync();
-  }, []);
+  useSynbotLiveSync();
   // The bot was removed elsewhere while its sheet was open.
   useEffect(() => {
     if (botMissing && !useBotEditor.getState().busy) close();

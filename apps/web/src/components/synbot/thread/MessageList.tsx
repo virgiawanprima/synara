@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 
 import { useAppSettings } from "~/appSettings";
 import { useTranslation } from "~/i18n";
+import { flashMessageRow } from "~/lib/flashMessageRow";
 import { ReplyIcon, SmileIcon } from "~/lib/icons";
 import { cn } from "~/lib/utils";
 import { quoteOf } from "~/lib/replyQuote";
@@ -151,15 +152,7 @@ function UserBubble({
 function ReplyQuote({ reply, who }: { readonly reply: ReplyView; readonly who: string | null }) {
   const { t } = useTranslation();
   const show = () => {
-    if (!reply.targetId) return;
-    const target = document.querySelector<HTMLElement>(
-      `[data-message="${CSS.escape(reply.targetId)}"]`,
-    );
-    if (!target) return;
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
-    target.classList.remove("row--flash");
-    void target.offsetWidth;
-    target.classList.add("row--flash");
+    if (reply.targetId) flashMessageRow(reply.targetId);
   };
   return (
     <button

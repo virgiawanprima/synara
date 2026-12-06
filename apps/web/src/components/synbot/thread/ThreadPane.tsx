@@ -20,9 +20,12 @@ import type { Bot, ThreadId } from "@synara/contracts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { useTranslation } from "~/i18n";
-import type { SplitViewPanePanelState } from "~/splitViewStore";
 
-import { DeferredChatView, noopChatSurfaceAction } from "../../chat/ChatThreadSurfacePrimitives";
+import {
+  DeferredChatView,
+  EMBEDDED_CHAT_PANEL_STATE,
+  noopChatSurfaceAction,
+} from "../../chat/ChatThreadSurfacePrimitives";
 import type { ChatTranscriptSlotInput } from "../../chat/chatTranscriptSlot";
 import { SidebarTrigger } from "../../ui/sidebar";
 import { BotFace, botMood } from "../BotFace";
@@ -90,14 +93,6 @@ function TopBar({
   );
 }
 
-const EMBEDDED_PANEL_STATE: SplitViewPanePanelState = {
-  panel: null,
-  diffTurnId: null,
-  diffFilePath: null,
-  hasOpenedPanel: false,
-  lastOpenPanel: "browser",
-};
-
 export function ThreadPane({
   bot,
   openWorkerThreadId,
@@ -164,7 +159,7 @@ export function ThreadPane({
             deferMount={false}
             surfaceMode="single"
             isFocusedPane
-            panelState={EMBEDDED_PANEL_STATE}
+            panelState={EMBEDDED_CHAT_PANEL_STATE}
             onToggleDiff={noopChatSurfaceAction}
             onToggleBrowser={noopChatSurfaceAction}
             onOpenBrowserUrl={openBrowserUrl}

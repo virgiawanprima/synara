@@ -20,9 +20,7 @@ import { t } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
 
 import { reactionKey } from "./synbotState.logic";
-import { useSynbotStore } from "./synbotStore";
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+import { messageOf, useSynbotStore } from "./synbotStore";
 
 /** What a bot action reports to the user: a toast here, or carried back to the window that
  * asked (a connected computer runs its bots' actions for the controlling window's sidebar). */

@@ -19,6 +19,7 @@ import { useNowMs } from "~/hooks/useNowMs";
 import { useRadioGroupKeyboardNav } from "~/hooks/useRadioGroupKeyboardNav";
 import { useTranslation } from "~/i18n";
 import { formatCadenceLong } from "~/lib/automationForm";
+import { flashMessageRow } from "~/lib/flashMessageRow";
 import {
   DISCLOSURE_CLEANUP_BUFFER_MS,
   DISCLOSURE_TRANSITION_MS,
@@ -95,16 +96,6 @@ function usePresent(open: boolean): boolean {
     return () => window.clearTimeout(timer);
   }, [open]);
   return open || present;
-}
-
-/** Brings a message of the chat into view and flashes it (as a reply's quote does). */
-function showMessage(messageId: string) {
-  const target = document.querySelector<HTMLElement>(`[data-message="${CSS.escape(messageId)}"]`);
-  if (!target) return;
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
-  target.classList.remove("row--flash");
-  void target.offsetWidth;
-  target.classList.add("row--flash");
 }
 
 export function BotInfoPanel({
@@ -366,7 +357,7 @@ function LibraryRow({ item }: { readonly item: LibraryItem }) {
       title={item.title}
       hint={item.target}
       onOpen={() =>
-        item.kind === "link" ? openExternalLink(item.target) : showMessage(item.messageId)
+        item.kind === "link" ? openExternalLink(item.target) : flashMessageRow(item.messageId)
       }
     />
   );

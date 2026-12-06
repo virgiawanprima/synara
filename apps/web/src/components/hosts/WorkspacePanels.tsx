@@ -111,6 +111,7 @@ import {
   setBotUnread,
   stopBots,
 } from "~/synbot/synbotActions";
+import { botById } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
 
 /**
@@ -678,7 +679,7 @@ export function WorkspaceFrameNavigation() {
     const botOnThisComputer = (botId: string) => {
       if (!available())
         throw new Error("This computer is no longer available. Reconnect before making changes.");
-      const bot = useSynbotStore.getState().data.bots.find((entry) => entry.id === botId);
+      const bot = botById(useSynbotStore.getState().data, botId);
       if (!bot) throw new Error("This bot is no longer on this computer.");
       return bot;
     };

@@ -14,13 +14,14 @@ import {
   altoGrantRetry,
   applyBotStreamEvent,
   botByThreadId,
-  delegationsTouchingThread,
+  delegationBrief,
   offersBotRule,
   orderedBots,
   ruleBotForThread,
   selectedBot,
   synbotHasStoppableWork,
   synbotNeedsYouCount,
+  taskEntryForThread,
   tasksForBot,
 } from "./synbotState.logic";
 
@@ -82,7 +83,7 @@ describe("applyBotStreamEvent", () => {
       toThreadId: ThreadId.makeUnsafe("thread-a"),
     } as BotDelegation;
     data = applyBotStreamEvent(data, { type: "delegation-upserted", delegation });
-    expect(delegationsTouchingThread(data, ThreadId.makeUnsafe("thread-a"))).toHaveLength(1);
+    expect(data.delegations).toEqual([delegation]);
     data = applyBotStreamEvent(data, { type: "bot-removed", botId: ProjectId.makeUnsafe("bot-a") });
     expect(data.bots.map((entry) => entry.id)).toEqual(["main"]);
   });
@@ -218,6 +219,38 @@ describe("altoGrantRetry", () => {
     // Losing Alto and getting it back allows one more.
     retried = altoGrantRetry({ granted: false, subscriptionRequired: true, retried }).retried;
     expect(altoGrantRetry({ granted: true, subscriptionRequired: true, retried }).retry).toBe(true);
+  });
+});
+
+describe("delegationBrief", () => {
+  const delegations = [
+    { id: "d1", brief: "Build the page" },
+    { id: "d2", brief: "Test the page" },
+  ] as BotDelegation[];
+
+  it("is the brief of the delegation with that id", () => {
+    expect(delegationBrief(delegations, "d2")).toBe("Test the page");
+  });
+
+  it("is null for a delegation the window does not hold", () => {
+    expect(delegationBrief(delegations, "gone")).toBeNull();
+    expect(delegationBrief([], "d1")).toBeNull();
+  });
+});
+
+describe("taskEntryForThread", () => {
+  const entry = {
+    botId: ProjectId.makeUnsafe("bot-a"),
+    task: task({ workerThreadId: ThreadId.makeUnsafe("worker-a") }),
+  };
+  const data = { ...EMPTY_SYNBOT_DATA, tasks: [{ ...entry, task: task({ id: "w0" }) }, entry] };
+
+  it("is the task that runs in the thread, with the bot that owns it", () => {
+    expect(taskEntryForThread(data, "worker-a")).toBe(entry);
+  });
+
+  it("is nothing for a thread no task runs in, a bot's own chat included", () => {
+    expect(taskEntryForThread(data, "thread-a")).toBeUndefined();
   });
 });
 

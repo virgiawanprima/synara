@@ -47,7 +47,7 @@ import {
   synbotPageForThread,
   type BotWaitReason,
 } from "../synbot/synbotNotifications.logic";
-import { botByThreadId } from "../synbot/synbotState.logic";
+import { botById, botByThreadId } from "../synbot/synbotState.logic";
 import { useSynbotStore } from "../synbot/synbotStore";
 import { t } from "~/i18n";
 
@@ -344,7 +344,7 @@ export function TaskCompletionNotifications() {
           ? ((location.search as { readonly bot?: string }).bot ?? "")
           : null;
       for (const { id } of entered) {
-        const bot = data.bots.find((candidate) => candidate.id === id);
+        const bot = botById(data, id);
         if (!bot || bot.status !== "waiting") continue;
         const reason = botWaitReason(
           data,

@@ -6,7 +6,7 @@
 // Layer: SynBot hooks
 // Exports: useFrameBotSummaries
 
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 
 import { SYNBOT_ON } from "~/betaFeatures";
 import type { WorkspaceBotSummary } from "~/lib/hosts/workspaceFrame";
@@ -15,13 +15,12 @@ import type { AppState } from "~/storeState";
 
 import { latestBotPreview } from "./botPreview.logic";
 import { isBotUnread, latestBotReplyAt } from "./botUnread.logic";
-import { startSynbotLiveSync, useSynbotStore } from "./synbotStore";
+import { delegationBrief } from "./synbotState.logic";
+import { useSynbotLiveSync, useSynbotStore } from "./synbotStore";
 
 /** The bots to publish, or undefined while SynBot is off or not loaded. */
 export function useFrameBotSummaries(): readonly WorkspaceBotSummary[] | undefined {
-  useEffect(() => {
-    if (SYNBOT_ON) startSynbotLiveSync();
-  }, []);
+  useSynbotLiveSync();
   const status = useSynbotStore((store) => store.status);
   const data = useSynbotStore((store) => store.data);
   const messageIdsByThreadId = useStore((state) => state.messageIdsByThreadId);
@@ -36,8 +35,7 @@ export function useFrameBotSummaries(): readonly WorkspaceBotSummary[] | undefin
       threadTurnStateById,
       sidebarThreadSummaryById,
     } as AppState;
-    const briefOf = (id: string) =>
-      data.delegations.find((delegation) => delegation.id === id)?.brief ?? null;
+    const briefOf = (id: string) => delegationBrief(data.delegations, id);
     return data.bots.map((bot) => ({
       id: bot.id,
       kind: bot.kind,

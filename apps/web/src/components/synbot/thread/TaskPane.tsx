@@ -14,11 +14,15 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "~/i18n";
 import { readNativeApi } from "~/nativeApi";
 import { toastManager } from "../../ui/toast";
-import type { SplitViewPanePanelState } from "~/splitViewStore";
 import { useStore } from "~/store";
+import { messageOf } from "~/synbot/synbotStore";
 import { retainThreadDetailSubscription } from "~/threadDetailSubscriptionRetention";
 
-import { DeferredChatView, noopChatSurfaceAction } from "../../chat/ChatThreadSurfacePrimitives";
+import {
+  DeferredChatView,
+  EMBEDDED_CHAT_PANEL_STATE,
+  noopChatSurfaceAction,
+} from "../../chat/ChatThreadSurfacePrimitives";
 import { BotFace, taskMood } from "../BotFace";
 import { CapsuleButton, Chip, IconButton, Pane, Strip, Text } from "../kit/controls";
 import { useOpenTask } from "../synbotNav";
@@ -27,14 +31,6 @@ import { useEmbeddedChatPanels, useOpenThreadLink } from "./chatLinks";
 import { ProofCard } from "./ProofCard";
 import { taskStateKey, taskTone } from "./stateWords";
 import "./thread.css";
-
-const EMBEDDED_PANEL_STATE: SplitViewPanePanelState = {
-  panel: null,
-  diffTurnId: null,
-  diffFilePath: null,
-  hasOpenedPanel: false,
-  lastOpenPanel: "browser",
-};
 
 export function TaskPane({
   threadId,
@@ -109,7 +105,7 @@ export function TaskPane({
           deferMount={false}
           surfaceMode="split"
           isFocusedPane={false}
-          panelState={EMBEDDED_PANEL_STATE}
+          panelState={EMBEDDED_CHAT_PANEL_STATE}
           onToggleDiff={noopChatSurfaceAction}
           onToggleBrowser={noopChatSurfaceAction}
           onOpenBrowserUrl={openBrowserUrl}
@@ -159,7 +155,7 @@ function ApplyLocalRow({ threadId }: { readonly threadId: ThreadId }) {
         toastManager.add({
           type: "error",
           title: t("synbot:apply_localFailed"),
-          description: error instanceof Error ? error.message : String(error),
+          description: messageOf(error),
         }),
       )
       .finally(() => setBusy(false));

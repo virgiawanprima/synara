@@ -7,10 +7,10 @@
 // Exports: BotProjectIds, botProjectIdsOf, withoutBotHubs, useBotProjectIds, useIsBotProject
 
 import type { Bot, ProjectId } from "@synara/contracts";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 
 import { SYNBOT_ON } from "../betaFeatures";
-import { startSynbotLiveSync, type SynbotStatus, useSynbotStore } from "./synbotStore";
+import { type SynbotStatus, useSynbotLiveSync, useSynbotStore } from "./synbotStore";
 
 /** The bots' Hub project ids; null until SynBot's first snapshot says which Hubs are bots. */
 export type BotProjectIds = ReadonlySet<ProjectId> | null;
@@ -37,9 +37,7 @@ export function withoutBotHubs<T extends { readonly id: ProjectId }>(
 export function useBotProjectIds(): BotProjectIds {
   const status = useSynbotStore((store) => store.status);
   const bots = useSynbotStore((store) => store.data.bots);
-  useEffect(() => {
-    if (SYNBOT_ON) startSynbotLiveSync();
-  }, []);
+  useSynbotLiveSync();
   return useMemo(() => (SYNBOT_ON ? botProjectIdsOf(status, bots) : NO_BOTS), [status, bots]);
 }
 

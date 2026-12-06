@@ -3,9 +3,11 @@
 //          the `bots.event` stream (its first event is a snapshot). Not persisted: the server is
 //          the source of truth and resends a snapshot on every (re)connect.
 // Layer: UI state store
-// Exports: useSynbotStore, startSynbotLiveSync, ensureSynbotMain
+// Exports: useSynbotStore, SynbotStatus, startSynbotLiveSync, useSynbotLiveSync,
+//          restartSynbotLiveSync, ensureSynbotMain, retrySynbotLoad, errorCodeOf, messageOf
 
 import type { BotStreamEvent } from "@synara/contracts";
+import { useEffect } from "react";
 import { create } from "zustand";
 
 import { SYNBOT_ON } from "../betaFeatures";
@@ -54,12 +56,15 @@ const UNAVAILABLE_PATTERN =
   /FEATURE_UNAVAILABLE|METHOD_NOT_FOUND|SynBot is available in|SynBot is not available/i;
 const SUBSCRIPTION_PATTERN = /SUBSCRIPTION_REQUIRED|Synara Alto/i;
 
-const errorCodeOf = (error: unknown): string | null =>
+/** The `code` a refused RPC carries, if any. */
+export const errorCodeOf = (error: unknown): string | null =>
   error && typeof error === "object" && "code" in error && typeof error.code === "string"
     ? error.code
     : null;
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** The error's own message, as SynBot's toasts and states show it. */
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 function statusForError(error: unknown): {
   readonly status: SynbotStatus;
@@ -106,6 +111,14 @@ export function startSynbotLiveSync(): () => void {
   return stopLiveSync;
 }
 
+/** Starts the live sync when the component mounts: bots are followed across the app, not only on
+ * the SynBot page. */
+export function useSynbotLiveSync(): void {
+  useEffect(() => {
+    startSynbotLiveSync();
+  }, []);
+}
+
 /** Re-subscribes and reloads SynBot after account sign-in or Alto plan activation. */
 export function restartSynbotLiveSync(): () => void {
   stopLiveSync?.();
@@ -139,4 +152,10 @@ export function ensureSynbotMain(): Promise<void> {
       ensuringMain = null;
     });
   return ensuringMain;
+}
+
+/** Reloads SynBot after a failed load. */
+export function retrySynbotLoad(): void {
+  restartSynbotLiveSync();
+  void ensureSynbotMain();
 }

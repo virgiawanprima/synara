@@ -353,7 +353,7 @@ import type { EditProjectValue } from "./EditProjectDialog";
 import { RenameThreadDialog } from "./RenameThreadDialog";
 import { SNOOZE_PRESETS } from "../lib/threadSnooze";
 import { useBotProjectIds, withoutBotHubs } from "../synbot/botHubs";
-import { startSynbotLiveSync, useSynbotStore } from "../synbot/synbotStore";
+import { useSynbotLiveSync, useSynbotStore } from "../synbot/synbotStore";
 import { useBotEditor } from "./synbot/editor/botEditorStore";
 import { useOpenBot } from "./synbot/synbotNav";
 import { openSidebarBot, sidebarBotOrder } from "../synbot/remoteBots.logic";
@@ -1624,10 +1624,8 @@ export default function Sidebar() {
   const synbotBots = useSynbotStore((store) => store.data.bots);
   const openBot = useOpenBot();
   const openBotCreate = useBotEditor((store) => store.openCreate);
-  useEffect(() => {
-    // The rail badge follows bots across the app, not only on the SynBot page.
-    if (SYNBOT_ON) startSynbotLiveSync();
-  }, []);
+  // The rail badge follows bots across the app, not only on the SynBot page.
+  useSynbotLiveSync();
   // Lightweight read of automations to drive the sidebar count badge. Shares the
   // ["automations"] query cache with the Automations route (and its live stream updates).
   const automationListQuery = useAutomationList();

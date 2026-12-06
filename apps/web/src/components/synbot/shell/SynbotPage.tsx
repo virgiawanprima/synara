@@ -16,10 +16,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { altoGrantRetry, botById, selectedBot } from "~/synbot/synbotState.logic";
+import {
+  altoGrantRetry,
+  botById,
+  selectedBot,
+  taskEntryForThread,
+} from "~/synbot/synbotState.logic";
 import {
   ensureSynbotMain,
   restartSynbotLiveSync,
+  retrySynbotLoad,
   startSynbotLiveSync,
   useSynbotStore,
 } from "~/synbot/synbotStore";
@@ -96,12 +102,6 @@ function PageState({
   );
 }
 
-/** Reloads SynBot after a failed load. */
-function retryLoad() {
-  restartSynbotLiveSync();
-  void ensureSynbotMain();
-}
-
 export default function SynbotPage() {
   const { t } = useTranslation();
   const search = useSearch({ from: "/_chat/synbot" });
@@ -132,8 +132,7 @@ export default function SynbotPage() {
     });
     retriedForGrant.current = next.retried;
     if (!next.retry) return;
-    restartSynbotLiveSync();
-    void ensureSynbotMain();
+    retrySynbotLoad();
   }, [plan?.granted, status]);
   // Step one chose this computer on another computer's page: go on from the Bot step.
   const navigate = useNavigate();
@@ -151,9 +150,7 @@ export default function SynbotPage() {
   // The sidebar highlights the same bot (selectedBot), stale links included.
   const bot = selectedBot(data, search.bot);
   const taskThreadId = search.task ? ThreadId.makeUnsafe(search.task) : null;
-  const task = taskThreadId
-    ? (data.tasks.find((entry) => entry.task.workerThreadId === taskThreadId) ?? null)
-    : null;
+  const task = taskThreadId ? (taskEntryForThread(data, taskThreadId) ?? null) : null;
   const taskOver = taskThreadId !== null && fit !== null;
 
   let content;
@@ -166,7 +163,9 @@ export default function SynbotPage() {
   } else if (status === "unavailable") {
     content = <PageState title={t("synbot:unavailable")} />;
   } else if (status === "error" && !bot) {
-    content = <PageState title={t("synbot:loadFailed")} description={error} onRetry={retryLoad} />;
+    content = (
+      <PageState title={t("synbot:loadFailed")} description={error} onRetry={retrySynbotLoad} />
+    );
   } else if (!bot) {
     content = <PageState title={t("synbot:loading")} busy />;
   } else {

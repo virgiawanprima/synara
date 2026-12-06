@@ -62,12 +62,13 @@ import {
   stopBots,
 } from "~/synbot/synbotActions";
 import {
+  delegationBrief,
   orderedBots,
   selectedBot,
   synbotHasStoppableWork,
   tasksForBot,
 } from "~/synbot/synbotState.logic";
-import { ensureSynbotMain, restartSynbotLiveSync, useSynbotStore } from "~/synbot/synbotStore";
+import { retrySynbotLoad, useSynbotStore } from "~/synbot/synbotStore";
 
 import { SidebarIconButton } from "../../SidebarIconButton";
 import { SidebarPanelTitle } from "../../SidebarPanelTitle";
@@ -461,7 +462,7 @@ const BotRow = memo(function BotRow({
   const tasks = useMemo(() => tasksForBot(data, bot.id), [bot.id, data]);
   // A hand-off's preview prefers the live delegation's brief to the one read from its prompt.
   const briefOf = useCallback(
-    (id: string) => data.delegations.find((delegation) => delegation.id === id)?.brief ?? null,
+    (id: string) => delegationBrief(data.delegations, id),
     [data.delegations],
   );
   const previewText = useStore(
@@ -674,12 +675,6 @@ function RemoteBotRow({
   );
 }
 
-/** Reloads SynBot after a failed load. */
-function retryLoad() {
-  restartSynbotLiveSync();
-  void ensureSynbotMain();
-}
-
 export function SynbotSidebar() {
   const { t } = useTranslation();
   const root = useFillScrollView();
@@ -717,7 +712,7 @@ export function SynbotSidebar() {
     body = (
       <div className="conversations__none" role="alert">
         <span>{t("synbot:loadFailed")}</span>
-        <CapsuleButton kind="normal" small onClick={retryLoad}>
+        <CapsuleButton kind="normal" small onClick={retrySynbotLoad}>
           {t("common:common_retry")}
         </CapsuleButton>
       </div>

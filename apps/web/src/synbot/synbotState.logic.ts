@@ -3,7 +3,7 @@
 //          what the page shows (sidebar order, attention counts, a bot's tasks and delegations).
 // Layer: Web domain logic (no React, no I/O)
 // Exports: SynbotData, EMPTY_SYNBOT_DATA, applyBotStreamEvent, reactionKey, orderedBots, botNeedsYou,
-//          synbotNeedsYouCount, synbotHasStoppableWork, tasksForBot, delegationsTouchingThread,
+//          synbotNeedsYouCount, synbotHasStoppableWork, tasksForBot,
 //          delegationById, botById, selectedBot, botByThreadId, ruleBotForThread,
 //          offersBotRule, altoGrantRetry
 
@@ -15,7 +15,6 @@ import type {
   BotsSnapshot,
   HubWorkItem,
   ProjectId,
-  ThreadId,
 } from "@synara/contracts";
 import {
   BOT_DELEGATION_TERMINAL_STATES,
@@ -152,8 +151,9 @@ export function synbotNeedsYouCount(data: SynbotData): number {
   return data.bots.filter(botNeedsYou).length;
 }
 
-/** Task states Stop all still has something to stop in. */
-const STOPPABLE_TASK_STATES: ReadonlySet<HubWorkItem["state"]> = new Set([
+/** A task in one of these states has not ended: it is still its bot's work in progress, and
+ * Stop still has something to stop. */
+export const OPEN_TASK_STATES: ReadonlySet<HubWorkItem["state"]> = new Set([
   "queued",
   "starting",
   "working",
@@ -167,7 +167,7 @@ const STOPPABLE_TASK_STATES: ReadonlySet<HubWorkItem["state"]> = new Set([
 export function synbotHasStoppableWork(data: SynbotData): boolean {
   return (
     data.bots.some((bot) => bot.status === "working" || bot.status === "waiting") ||
-    data.tasks.some((entry) => STOPPABLE_TASK_STATES.has(entry.task.state)) ||
+    data.tasks.some((entry) => OPEN_TASK_STATES.has(entry.task.state)) ||
     data.delegations.some((delegation) => !BOT_DELEGATION_TERMINAL_STATES.has(delegation.state))
   );
 }
@@ -180,18 +180,21 @@ export function tasksForBot(data: SynbotData, botId: ProjectId): readonly HubWor
     .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));
 }
 
-/** Delegations a thread sent or received. */
-export function delegationsTouchingThread(
-  data: SynbotData,
-  threadId: ThreadId,
-): readonly BotDelegation[] {
-  return data.delegations.filter(
-    (delegation) => delegation.fromThreadId === threadId || delegation.toThreadId === threadId,
-  );
-}
-
 export function delegationById(data: SynbotData, id: string): BotDelegation | null {
   return data.delegations.find((delegation) => delegation.id === id) ?? null;
+}
+
+/** The live brief of the delegation `id`, or null when it is not among `delegations`. */
+export function delegationBrief(delegations: readonly BotDelegation[], id: string): string | null {
+  return delegations.find((delegation) => delegation.id === id)?.brief ?? null;
+}
+
+/** The task that runs in `threadId` with the bot that owns it, if any. */
+export function taskEntryForThread(
+  data: SynbotData,
+  threadId: string,
+): SynbotData["tasks"][number] | undefined {
+  return data.tasks.find((entry) => entry.task.workerThreadId === threadId);
 }
 
 export function botById(data: SynbotData, id: string | null | undefined): Bot | null {
@@ -223,8 +226,7 @@ export function ruleBotForThread(
 ): Bot | null {
   if (!threadId) return null;
   const bot =
-    botByThreadId(data, threadId) ??
-    botById(data, data.tasks.find((entry) => entry.task.workerThreadId === threadId)?.botId);
+    botByThreadId(data, threadId) ?? botById(data, taskEntryForThread(data, threadId)?.botId);
   return bot && bot.rules !== undefined ? bot : null;
 }
 

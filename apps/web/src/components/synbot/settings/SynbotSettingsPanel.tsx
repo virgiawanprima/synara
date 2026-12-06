@@ -26,8 +26,8 @@ import { SETTINGS_TARGETS } from "~/settingsNavigation";
 import { useStore } from "~/store";
 import { orderedBots } from "~/synbot/synbotState.logic";
 import {
-  ensureSynbotMain,
   restartSynbotLiveSync,
+  retrySynbotLoad,
   startSynbotLiveSync,
   useSynbotStore,
 } from "~/synbot/synbotStore";
@@ -117,12 +117,6 @@ function BotsSection() {
   );
 }
 
-/** Reloads SynBot after a failed load. */
-function retryLoad() {
-  restartSynbotLiveSync();
-  void ensureSynbotMain();
-}
-
 export function SynbotSettingsPanel() {
   const { t } = useTranslation();
   const status = useSynbotStore((store) => store.status);
@@ -153,7 +147,7 @@ export function SynbotSettingsPanel() {
       <SettingsEmptyState tone="destructive">
         <div className="flex flex-col items-center gap-3">
           <span>{t("synbotEditor:settingsLoadFailed")}</span>
-          <Button size="sm" variant="outline" onClick={retryLoad}>
+          <Button size="sm" variant="outline" onClick={retrySynbotLoad}>
             {t("common:common_retry")}
           </Button>
         </div>
