@@ -83,15 +83,17 @@ test("The main SynBot hands the work to a bot, posts a one-line status, then one
   const report = browser.locator("article.report").filter({ hasText: frontend.name });
   await expect(report).toHaveCount(1);
   // Document order of the first element matching each [selector, text]; a null selector means
-  // the innermost element holding the text.
+  // the innermost element holding the text (a bot's name is its own element inside the line).
   const [statusAt, batonAt, reportAt, recapAt] = (await browser.evaluate(
     (targets: Array<[string | null, string]>) => {
       const all = [...document.querySelectorAll("body *")];
       return targets.map(([selector, text]) =>
         all.findIndex(
           (el) =>
-            (selector ? el.matches(selector) : el.children.length === 0) &&
-            (el.textContent ?? "").includes(text),
+            (el.textContent ?? "").includes(text) &&
+            (selector
+              ? el.matches(selector)
+              : ![...el.children].some((child) => (child.textContent ?? "").includes(text))),
         ),
       );
     },
