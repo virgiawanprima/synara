@@ -419,3 +419,27 @@
   padding: 0 var(--hb-gap-sm);
   box-sizing: border-box;
 }
+
+/* An Inbox row's time at the title's end, and its recap under the status: up to three lines in
+   the status's size and color. A row with a recap keeps its face at the top. */
+.hb .conversation__time {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--hb-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--hb-muted);
+}
+.hb .conversation--detailed .conversation__main {
+  align-items: flex-start;
+}
+.hb .conversation__detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: var(--hb-text-sm);
+  line-height: 1.4;
+  color: var(--hb-soft-text, var(--hb-muted));
+  overflow-wrap: anywhere;
+}

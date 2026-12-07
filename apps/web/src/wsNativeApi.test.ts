@@ -436,6 +436,7 @@ describe("wsNativeApi", () => {
         defaultThreadEnvMode: "local",
         addProjectBaseDirectory: "",
         githubInboxIncludeUpstreams: false,
+        inboxChatRecapsEnabled: true,
         sidechatExpiry: "1h",
         threadTitleMaxWords: 6,
         sourceControlWritingStyle: "repository",

@@ -135,6 +135,13 @@ import {
   BotsUpdateSettingsInput,
 } from "./bots";
 import {
+  ChatRecapStreamEvent,
+  ChatRecapsListInput,
+  ChatRecapsMarkAllReadInput,
+  ChatRecapsMarkReadInput,
+  ChatRecapsSubscribeInput,
+} from "./chatRecaps";
+import {
   ClientOrchestrationCommand,
   OrchestrationEvent,
   OrchestrationImportThreadInput,
@@ -626,6 +633,12 @@ export const WS_METHODS = {
   botsAddRule: "bots.addRule",
   botsRemoveRule: "bots.removeRule",
   subscribeBotsEvents: "bots.subscribe",
+
+  // Inbox chat recaps (Beta). See packages/contracts/src/chatRecaps.ts.
+  inboxRecapsList: "inbox.recaps.list",
+  inboxRecapsMarkRead: "inbox.recaps.markRead",
+  inboxRecapsMarkAllRead: "inbox.recaps.markAllRead",
+  subscribeInboxRecapsEvents: "inbox.recaps.subscribe",
 } as const;
 
 // ── Push Event Channels ──────────────────────────────────────────────
@@ -641,6 +654,7 @@ export const WS_CHANNELS = {
   projectDevServerEvent: "project.devServerEvent",
   projectAgentEvent: "projectAgent.event",
   botsEvent: "bots.event",
+  inboxRecapsEvent: "inbox.recaps.event",
   serverWelcome: "server.welcome",
   serverMaintenanceUpdated: "server.maintenanceUpdated",
   serverConfigUpdated: "server.configUpdated",
@@ -1020,6 +1034,10 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.botsAddRule, BotsAddRuleInput),
   tagRequestBody(WS_METHODS.botsRemoveRule, BotsRemoveRuleInput),
   tagRequestBody(WS_METHODS.subscribeBotsEvents, BotsSubscribeInput),
+  tagRequestBody(WS_METHODS.inboxRecapsList, ChatRecapsListInput),
+  tagRequestBody(WS_METHODS.inboxRecapsMarkRead, ChatRecapsMarkReadInput),
+  tagRequestBody(WS_METHODS.inboxRecapsMarkAllRead, ChatRecapsMarkAllReadInput),
+  tagRequestBody(WS_METHODS.subscribeInboxRecapsEvents, ChatRecapsSubscribeInput),
 ]);
 
 export const WebSocketRequest = Schema.Struct({
@@ -1066,6 +1084,7 @@ export interface WsPushPayloadByChannel {
   readonly [WS_CHANNELS.todoEvent]: typeof TodoStreamEvent.Type;
   readonly [WS_CHANNELS.projectAgentEvent]: typeof ProjectAgentStreamEvent.Type;
   readonly [WS_CHANNELS.botsEvent]: typeof BotStreamEvent.Type;
+  readonly [WS_CHANNELS.inboxRecapsEvent]: typeof ChatRecapStreamEvent.Type;
   readonly [WS_CHANNELS.gitActionProgress]: typeof GitActionProgressEvent.Type;
   readonly [WS_CHANNELS.gitWorktreeSetupProgress]: typeof GitWorktreeSetupProgressEvent.Type;
   readonly [WS_CHANNELS.projectProvisionProgress]: typeof GitHubProjectProvisionProgressEvent.Type;
@@ -1124,6 +1143,10 @@ export const WsPushProjectAgentEvent = makeWsPushSchema(
   ProjectAgentStreamEvent,
 );
 export const WsPushBotsEvent = makeWsPushSchema(WS_CHANNELS.botsEvent, BotStreamEvent);
+export const WsPushInboxRecapsEvent = makeWsPushSchema(
+  WS_CHANNELS.inboxRecapsEvent,
+  ChatRecapStreamEvent,
+);
 export const WsPushGitActionProgress = makeWsPushSchema(
   WS_CHANNELS.gitActionProgress,
   GitActionProgressEvent,
@@ -1171,6 +1194,7 @@ export const WsPushChannelSchema = Schema.Literals([
   WS_CHANNELS.todoEvent,
   WS_CHANNELS.projectAgentEvent,
   WS_CHANNELS.botsEvent,
+  WS_CHANNELS.inboxRecapsEvent,
   WS_CHANNELS.terminalEvent,
   WS_CHANNELS.projectDevServerEvent,
   DEVICE_WS_CHANNELS.event,
@@ -1193,6 +1217,7 @@ export const WsPush = Schema.Union([
   WsPushTodoEvent,
   WsPushProjectAgentEvent,
   WsPushBotsEvent,
+  WsPushInboxRecapsEvent,
   WsPushGitActionProgress,
   WsPushGitWorktreeSetupProgress,
   WsPushProjectProvisionProgress,

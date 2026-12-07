@@ -77,6 +77,7 @@ import { BotFace, botMood } from "../BotFace";
 import { useBotEditor } from "../editor/botEditorStore";
 import { CapsuleButton, Dot, type DotTone } from "../kit/controls";
 import { Icon } from "../kit/Icon";
+import { ConversationRow } from "./ConversationRow";
 import { useOpenBot } from "../synbotNav";
 import { useBotStatusLine } from "../useBotStatusLine";
 import { useBotUnread } from "../useBotUnread";
@@ -395,70 +396,6 @@ function Tile({
       onOpen={() => openBot(bot)}
       {...menuTriggers(bot.name, "tile__more", (at) => onMenu(bot, at))}
     />
-  );
-}
-
-function ConversationRow({
-  face,
-  title,
-  host,
-  status,
-  tone,
-  unread,
-  selected,
-  more,
-  onSelect,
-  onContextMenu,
-}: {
-  readonly face: ReactNode;
-  readonly title: string;
-  /** The computer the bot is on, when it is another one. */
-  readonly host?: string | undefined;
-  readonly status: string;
-  readonly tone: DotTone;
-  /** Something new since the user last read the chat (or they marked it unread). */
-  readonly unread: boolean;
-  readonly selected: boolean;
-  readonly more?: ReactNode;
-  readonly onSelect: () => void;
-  readonly onContextMenu?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      className={`conversation${selected ? " conversation--selected" : ""}`}
-      data-unread={unread && tone !== "attention" && tone !== "active" ? "" : undefined}
-    >
-      <button
-        type="button"
-        className="conversation__main"
-        aria-current={selected || undefined}
-        onClick={onSelect}
-        onContextMenu={onContextMenu}
-      >
-        {face}
-        <span className="conversation__text">
-          <span className="conversation__top">
-            <span className="conversation__title">{title}</span>
-            {host ? <span className="conversation__host">{host}</span> : null}
-          </span>
-          {/* The last word alone (HoloBot's list); a dot on the right only when the bot is
-              working or waiting for you, else Synara's unread dot when it has news. */}
-          <span className={`conversation__status conversation__status--${tone}`}>
-            <span className="conversation__preview">{status}</span>
-            {tone === "attention" || tone === "active" ? (
-              <Dot tone={tone} small />
-            ) : unread ? (
-              <SidebarUnreadCompletionGlyph
-                className="conversation__unread"
-                label={t("synbot:unread")}
-              />
-            ) : null}
-          </span>
-        </span>
-      </button>
-      {more}
-    </div>
   );
 }
 
