@@ -14,7 +14,7 @@
 //          Diffs and browser links open in the thread's own view, thread links in the SynBot
 //          page. While open it keeps the bot's read mark current (useMarkBotReadWhileOpen).
 // Layer: SynBot thread UI
-// Exports: ThreadPane
+// Exports: ThreadPane, useBarHeights (the Inbox chat shares it)
 
 import type { Bot, ThreadId } from "@synara/contracts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -40,7 +40,10 @@ import { useBotAnswering } from "./useBotThread";
 import "./thread.css";
 
 /** The top strip's height, published on the pane: the list keeps its first row clear of it. */
-function useBarHeights(pane: RefObject<HTMLElement | null>, top: RefObject<HTMLElement | null>) {
+export function useBarHeights(
+  pane: RefObject<HTMLElement | null>,
+  top: RefObject<HTMLElement | null>,
+) {
   useLayoutEffect(() => {
     const [el, topEl] = [pane.current, top.current];
     if (!el || !topEl) return;
