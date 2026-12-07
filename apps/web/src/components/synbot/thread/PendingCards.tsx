@@ -19,12 +19,11 @@ import { useRef } from "react";
 
 import { useTranslation } from "~/i18n";
 import type { PendingApproval } from "~/session-logic";
-import { addBotRule } from "~/synbot/synbotActions";
 
 import { CapsuleButton, IconButton } from "../kit/controls";
 import { letterKeysFor } from "./cardKeys";
 import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
-import { useBotRuleOffer } from "./useBotRuleOffer";
+import { useBotRuleAction } from "./useBotRuleOffer";
 import type { ChatTranscriptSlotInput } from "../../chat/chatTranscriptSlot";
 import {
   ApprovalDetail,
@@ -57,7 +56,7 @@ export function ApprovalCard({
   const attempt = JSON.stringify([key, approval.responseAttemptKey ?? null]);
   const parsed = parseApprovalDetail(approval.detail);
   const toolName = approval.approvalScope ? null : (approval.toolName ?? parsed.tool);
-  const ruleBot = useBotRuleOffer(threadId, approval);
+  const rule = useBotRuleAction(threadId, approval, pending.onRespondToApproval);
   const rows: ChoiceRow[] = approvalActionsFor(approval).flatMap((action) => {
     const row: ChoiceRow = {
       id: action.decision,
@@ -66,48 +65,26 @@ export function ApprovalCard({
       primary: action.tone === "primary",
       danger: action.tone === "destructive",
     };
-    return ruleBot && action.decision === "accept"
-      ? [
-          row,
-          {
-            id: RULE_ROW_ID,
-            label: t("synbot:ruleAllowAlways", { name: ruleBot.name }),
-            detail: t("synbot:ruleAllowAlwaysDesc"),
-          },
-        ]
+    return rule && action.decision === "accept"
+      ? [row, { id: RULE_ROW_ID, label: rule.label, detail: rule.description }]
       : [row];
   });
   const respond = (row: ChoiceRow) => {
     if (responding || sent.current === attempt) return;
     sent.current = attempt;
-    if (row.id === RULE_ROW_ID) {
-      // The rule first: approving only once it is kept, so a refused rule leaves the card open.
-      void (async () => {
-        if (!threadId || !(await addBotRule({ threadId, requestId: approval.requestId }))) {
-          if (sent.current === attempt) sent.current = null;
-          return;
-        }
-        await pending.onRespondToApproval(
-          approval.requestId,
-          "accept",
-          approval.lifecycleGeneration,
-          approval.requestKind,
-        );
-      })().catch(() => {
-        if (sent.current === attempt) sent.current = null;
-      });
-      return;
-    }
-    void pending
-      .onRespondToApproval(
-        approval.requestId,
-        row.id as ProviderApprovalDecision,
-        approval.lifecycleGeneration,
-        approval.requestKind,
-      )
-      .catch(() => {
-        if (sent.current === attempt) sent.current = null;
-      });
+    // The rule first: approving only once it is kept, so a refused rule leaves the card open.
+    const answer =
+      row.id === RULE_ROW_ID
+        ? rule?.onSelect()
+        : pending.onRespondToApproval(
+            approval.requestId,
+            row.id as ProviderApprovalDecision,
+            approval.lifecycleGeneration,
+            approval.requestKind,
+          );
+    void (answer ?? Promise.reject(new Error("No rule to keep."))).catch(() => {
+      if (sent.current === attempt) sent.current = null;
+    });
   };
   const onKeyDown = letterKeysFor(rows, !responding, respond);
   return (
@@ -162,6 +139,21 @@ export function QuestionCard({
   }));
   const skipAll = () => pending.onCancel();
   const onKeyDown = letterKeysFor(rows, !sending, choose);
+  const head = (
+    <div className="choice__head">
+      <p className="choice__title">
+        <InlineText text={question.question} />
+      </p>
+      <IconButton
+        icon="close"
+        kind="ghost"
+        className="choice__close"
+        label={t("synbot:skipQuestions")}
+        disabled={sending}
+        onClick={skipAll}
+      />
+    </div>
+  );
   // One question with two short answers: the question and two buttons (an answer with its own
   // description keeps the lettered rows, where the description shows).
   const describes = rows.some((row) => row.detail);
@@ -169,19 +161,7 @@ export function QuestionCard({
     return (
       <>
         <div className="choice choice--pair" onKeyDown={onKeyDown}>
-          <div className="choice__head">
-            <p className="choice__title">
-              <InlineText text={question.question} />
-            </p>
-            <IconButton
-              icon="close"
-              kind="ghost"
-              className="choice__close"
-              label={t("synbot:skipQuestions")}
-              disabled={sending}
-              onClick={skipAll}
-            />
-          </div>
+          {head}
           <Pair buttons={rows} disabled={sending} onPick={choose} />
         </div>
         <p className="choice__aside">{t("synbot:orAnswerInChat")}</p>
@@ -192,19 +172,7 @@ export function QuestionCard({
   return (
     <>
       <div className="choice" onKeyDown={onKeyDown}>
-        <div className="choice__head">
-          <p className="choice__title">
-            <InlineText text={question.question} />
-          </p>
-          <IconButton
-            icon="close"
-            kind="ghost"
-            className="choice__close"
-            label={t("synbot:skipQuestions")}
-            disabled={sending}
-            onClick={skipAll}
-          />
-        </div>
+        {head}
         {question.multiSelect ? <p className="choice__hint">{t("synbot:chooseAll")}</p> : null}
         <ChoiceRows rows={rows} open disabled={sending} label={question.question} onPick={choose} />
         {footer ? (

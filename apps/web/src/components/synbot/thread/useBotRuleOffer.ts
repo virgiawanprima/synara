@@ -4,7 +4,7 @@
 //          provider hands over the exact command. Shared by SynBot's approval card and Synara's
 //          own approval panel (a task thread opens in the chat view). The server decides again.
 // Layer: SynBot hooks
-// Exports: useBotRuleOffer, useBotRuleAction
+// Exports: useBotRuleAction
 
 import type { ApprovalRequestId, Bot, ProviderApprovalDecision, ThreadId } from "@synara/contracts";
 
@@ -17,7 +17,7 @@ import { offersBotRule, ruleBotForThread } from "~/synbot/synbotState.logic";
 import { useSynbotStore } from "~/synbot/synbotStore";
 
 /** The bot whose rule this approval may become, or null when it offers none. */
-export function useBotRuleOffer(
+function useBotRuleOffer(
   threadId: ThreadId | null | undefined,
   approval: PendingApproval | null | undefined,
 ): Bot | null {
@@ -32,9 +32,10 @@ export function useBotRuleOffer(
 }
 
 /**
- * Synara's approval panel's "Always allow for <bot>" answer for `approval`, or null: keeps the
- * command as the bot's rule, then approves the request once through `onRespond`. Rejects when
- * the rule was refused (reported in a toast), so the card can be answered again.
+ * The "Always allow for <bot>" answer for `approval` (Synara's approval panel and SynBot's
+ * approval card), or null: keeps the command as the bot's rule, then approves the request once
+ * through `onRespond`. Rejects when the rule was refused (reported in a toast), so the card can
+ * be answered again.
  */
 export function useBotRuleAction(
   threadId: ThreadId | null | undefined,
