@@ -18,7 +18,7 @@
 // Exports: MessageList
 
 import type { Bot, TurnId } from "@synara/contracts";
-import { memo, useCallback, useMemo, useState, type CSSProperties } from "react";
+import { memo, useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useAppSettings } from "~/appSettings";
@@ -249,6 +249,15 @@ function ReactButton({
   );
 }
 
+/** A card on the bot's side of the thread: a proposal, an approval, a question. */
+function BotCardRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="row row--group row--bot">
+      <div className="bot bot--card">{children}</div>
+    </div>
+  );
+}
+
 /** Puts the caret in the chat's composer (after Reply). */
 function focusComposer() {
   requestAnimationFrame(() => {
@@ -417,11 +426,9 @@ const Row = memo(function Row({
       return isLineCard(row.notice) ? (
         <SynbotCard entryId={row.entryId} notice={row.notice} threadId={thread} />
       ) : (
-        <div className="row row--group row--bot">
-          <div className="bot bot--card">
-            <SynbotCard entryId={row.entryId} notice={row.notice} threadId={thread} />
-          </div>
-        </div>
+        <BotCardRow>
+          <SynbotCard entryId={row.entryId} notice={row.notice} threadId={thread} />
+        </BotCardRow>
       );
     case "task":
       return (
@@ -676,24 +683,20 @@ export function MessageList({
           );
         })}
         {approval ? (
-          <div className="row row--group row--bot">
-            <div className="bot bot--card">
-              <ApprovalCard
-                key={approval.requestId}
-                approval={approval}
-                pendingCount={slot.pendingApprovals.length}
-                pending={slot}
-                threadId={threadId}
-              />
-            </div>
-          </div>
+          <BotCardRow>
+            <ApprovalCard
+              key={approval.requestId}
+              approval={approval}
+              pendingCount={slot.pendingApprovals.length}
+              pending={slot}
+              threadId={threadId}
+            />
+          </BotCardRow>
         ) : null}
         {asking ? (
-          <div className="row row--group row--bot">
-            <div className="bot bot--card">
-              <QuestionCard pending={slot.pendingUserInput} />
-            </div>
-          </div>
+          <BotCardRow>
+            <QuestionCard pending={slot.pendingUserInput} />
+          </BotCardRow>
         ) : null}
         {answering && approval === null && !asking ? <Typing bot={bot} step={step} /> : null}
       </Transcript>
