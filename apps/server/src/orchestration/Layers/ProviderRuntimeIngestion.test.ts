@@ -4740,7 +4740,7 @@ describe("ProviderRuntimeIngestion", () => {
     );
   });
 
-  it("streams a reasoning row for a provider with no reasoning item lifecycle", async () => {
+  it("streams and settles reasoning without an item lifecycle, ignoring late previews", async () => {
     const harness = await createHarness();
     const now = new Date().toISOString();
     const activityId = "provider-reasoning:thread-1:thought-1";
@@ -4792,6 +4792,52 @@ describe("ProviderRuntimeIngestion", () => {
     });
     // Reasoning is its own row: it never enters the assistant message text.
     expect(thread.messages).toHaveLength(0);
+
+    const lateItem = {
+      provider: "cursor" as const,
+      createdAt: now,
+      threadId: asThreadId("thread-1"),
+      turnId: asTurnId("turn-reasoning"),
+      itemId: asItemId("late-thought"),
+    };
+    harness.emit({
+      ...lateItem,
+      type: "content.delta",
+      eventId: asEventId("evt-late-reasoning-delta"),
+      payload: { streamKind: "reasoning_text", delta: "late reasoning" },
+    });
+    harness.emit({
+      ...lateItem,
+      itemId: asItemId("late-reasoning-item"),
+      type: "item.updated",
+      eventId: asEventId("evt-late-reasoning-item"),
+      payload: { itemType: "reasoning", status: "inProgress", detail: "late snapshot" },
+    });
+    await harness.drain();
+
+    const persistedThread = await harness.readProjectedThread();
+    expect(
+      persistedThread?.activities.filter((activity) => activity.summary === "Reasoning trace"),
+    ).toEqual([
+      expect.objectContaining({
+        id: activityId,
+        payload: expect.objectContaining({ status: "completed" }),
+      }),
+    ]);
+
+    // A real item completion can still settle the buffered late detail.
+    harness.emit({
+      ...lateItem,
+      type: "item.completed",
+      eventId: asEventId("evt-late-reasoning-completed"),
+      payload: { itemType: "reasoning", status: "completed" },
+    });
+    await harness.drain();
+    expect(
+      (await harness.readProjectedThread())?.activities.find(
+        (activity) => activity.id === "provider-reasoning:thread-1:late-thought",
+      )?.payload,
+    ).toMatchObject({ status: "completed", detail: "late reasoning" });
   });
 
   it("rebuilds an accepted ACP reasoning item and settles it separately from the answer", async () => {

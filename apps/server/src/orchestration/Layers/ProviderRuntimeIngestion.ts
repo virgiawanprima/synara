@@ -1214,6 +1214,17 @@ const make = Effect.gen(function* () {
     const isReasoningActivity =
       (event.type === "item.updated" || event.type === "item.completed") &&
       event.payload.itemType === "reasoning";
+    // A provider can deliver a new reasoning item after its turn has already
+    // ended. Keep buffering for a later completion, but do not open a preview
+    // that has no remaining turn terminal event to settle it.
+    if (
+      isReasoningActivity &&
+      event.payload.status === "inProgress" &&
+      activity.turnId &&
+      (yield* isTurnFinalized(threadId, activity.turnId))
+    ) {
+      return;
+    }
     const hasStableActivity =
       isReasoningActivity || providerRuntimeCommandProgressKey(event) !== undefined;
     let updatedAt: string | undefined;
